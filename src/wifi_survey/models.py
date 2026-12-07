@@ -15,6 +15,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from .i18n import N_, tr
+
 Point = tuple[float, float]
 RSSI_VALID = (-110, -10)  # WLAN-Signale liegen praktisch immer dazwischen; Android meldet 0 oder −127 als Platzhalter
 
@@ -30,15 +32,15 @@ class Material(BaseModel):
 
 
 MATERIALS: list[Material] = [
-    Material(id="hochlochziegel", name="Hochlochziegel", color="#c0392b"),
-    Material(id="beton", name="Beton", color="#839192"),
-    Material(id="stahlbeton", name="Stahlbeton", color="#566573"),
-    Material(id="trockenbau", name="Trockenbau", color="#d4ac0d"),
-    Material(id="glas", name="Glas / Fenster", color="#2e86c1"),
-    Material(id="holz", name="Holz / Tür", color="#935116"),
-    Material(id="metall", name="Metall", color="#1c2833"),
-    Material(id="kunststoff", name="Kunststoff", color="#48c9b0"),
-    Material(id="sonstiges", name="Sonstiges", color="#7d3c98"),
+    Material(id="hochlochziegel", name=N_("Hochlochziegel"), color="#c0392b"),
+    Material(id="beton", name=N_("Beton"), color="#839192"),
+    Material(id="stahlbeton", name=N_("Stahlbeton"), color="#566573"),
+    Material(id="trockenbau", name=N_("Trockenbau"), color="#d4ac0d"),
+    Material(id="glas", name=N_("Glas / Fenster"), color="#2e86c1"),
+    Material(id="holz", name=N_("Holz / Tür"), color="#935116"),
+    Material(id="metall", name=N_("Metall"), color="#1c2833"),
+    Material(id="kunststoff", name=N_("Kunststoff"), color="#48c9b0"),
+    Material(id="sonstiges", name=N_("Sonstiges"), color="#7d3c98"),
 ]
 MATERIAL_IDS = {m.id for m in MATERIALS}
 DEFAULT_MATERIAL = "hochlochziegel"  # im Testhaus sind alle Wände aus Hochlochziegel, in Deutschland häufig
@@ -76,7 +78,7 @@ class Scale(BaseModel):
     def _compute(self) -> Scale:
         dist = math.dist(self.a, self.b)
         if dist <= 0:
-            raise ValueError("Die beiden Punkte des Maßstabs dürfen nicht zusammenfallen")
+            raise ValueError(tr("Die beiden Punkte des Maßstabs dürfen nicht zusammenfallen"))
         self.px_per_m = round(dist / self.length_m, 4)
         return self
 
@@ -253,7 +255,7 @@ class OutlineSet(BaseModel):
     def _check(self) -> OutlineSet:
         for poly in self.polygons or []:
             if not 3 <= len(poly) <= 500:
-                raise ValueError("Ein Umriss braucht mindestens 3 und höchstens 500 Ecken")
+                raise ValueError(tr("Ein Umriss braucht mindestens 3 und höchstens 500 Ecken"))
         if self.polygons is not None and not self.polygons:
             self.polygons = None
         return self

@@ -1,8 +1,10 @@
 // Schmale Hülle um die HTTP-API (siehe api/docs). Alle Pfade relativ: die Oberfläche läuft auch
 // unter einem Unterpfad (Ingress von Home Assistant).
 
+import { lang } from './i18n.js';
+
 async function request(method, url, body, isForm = false) {
-  const opts = { method, headers: {} };
+  const opts = { method, headers: { 'X-WS-Lang': lang() } };   // Sprache der Texte vom Server
   if (body !== undefined) {
     if (isForm) {
       opts.body = body;

@@ -18,6 +18,7 @@ import cv2
 import numpy as np
 
 from . import evaluate as ev
+from .i18n import N_, tr
 from .models import Crop, Floor, Placement, Project, RoomLabel, Scale, SurveyPoint, Wall
 
 PPM = 50.0                  # Bildpixel je Meter im Planbild
@@ -30,7 +31,7 @@ HEARD_DB = -90              # schwächer erscheint ein Zugangspunkt nicht im Sca
 SURVEY_STEP_M = 2.0         # Abstand der Messpunkte in einem Raum
 MEASUREMENT_SUFFIX = "-beispiel.json"
 
-FLOORS = [("eg", "Erdgeschoss", 0), ("og", "Obergeschoss", 1)]
+FLOORS = [("eg", N_("Erdgeschoss"), 0), ("og", N_("Obergeschoss"), 1)]
 Z = "hochlochziegel"
 TB = "trockenbau"
 # Wände je Stockwerk in Metern (Mittellinie): x0, y0, x1, y1, Dicke, Material. Lücken sind Türen (0,8–1 m).
@@ -54,21 +55,21 @@ WALLS = {
 }
 # Räume: Name und Rechteck (x0, y0, x1, y1) in Metern; die App erkennt sie selbst aus den Wänden, hier nur die Namen
 ROOMS = {
-    "eg": [("Wohnen", (0, 0, 7.5, 5)), ("Küche", (7.5, 0, 12, 5)), ("Arbeiten", (0, 5, 4, 9)), ("Flur", (4, 5, 9, 9)),
-           ("WC", (9, 5, 10.5, 9)), ("Abstellraum", (10.5, 5, 12, 9))],
-    "og": [("Schlafen", (0, 0, 6, 5)), ("Kinderzimmer", (6, 0, 12, 5)), ("Bad", (0, 5, 4, 9)), ("Flur oben", (4, 5, 8, 9)),
-           ("Büro", (8, 5, 12, 9))],
+    "eg": [(N_("Wohnen"), (0, 0, 7.5, 5)), (N_("Küche"), (7.5, 0, 12, 5)), (N_("Arbeiten"), (0, 5, 4, 9)), (N_("Flur"), (4, 5, 9, 9)),
+           (N_("WC"), (9, 5, 10.5, 9)), (N_("Abstellraum"), (10.5, 5, 12, 9))],
+    "og": [(N_("Schlafen"), (0, 0, 6, 5)), (N_("Kinderzimmer"), (6, 0, 12, 5)), (N_("Bad"), (0, 5, 4, 9)), (N_("Flur oben"), (4, 5, 8, 9)),
+           (N_("Büro"), (8, 5, 12, 9))],
 }
 # Zugangspunkte: Stockwerk, Name im Messlauf, Bezeichnung im Plan, Rolle, Platz (m), Modell
 APS = [
-    ("eg", "fritz.box", "FRITZ!Box", "master", (0.8, 8.3), "FRITZ!Box (Beispiel)"),
-    ("og", "Repeater", "Repeater Flur", "slave", (6.0, 6.2), "Repeater (Beispiel)"),
+    ("eg", "fritz.box", "FRITZ!Box", "master", (0.8, 8.3), N_("FRITZ!Box (Beispiel)")),
+    ("og", "Repeater", N_("Repeater Flur"), "slave", (6.0, 6.2), N_("Repeater (Beispiel)")),
 ]
 # WLAN-Geräte: Stockwerk, Name, Platz (m), im Plan platziert? Die übrigen kann man in „Suchen“ suchen.
 CLIENTS = [
-    ("eg", "Fernseher", (0.5, 2.5), True), ("eg", "Drucker", (3.4, 8.5), True),
-    ("eg", "Lautsprecher Küche", (11.5, 0.6), True), ("og", "Laptop", (10.5, 7.5), True),
-    ("og", "Handy Lena", (9.5, 2.5), False), ("eg", "Tablet", (4.0, 1.5), False), ("og", "Handy Max", (1.5, 1.8), False),
+    ("eg", N_("Fernseher"), (0.5, 2.5), True), ("eg", N_("Drucker"), (3.4, 8.5), True),
+    ("eg", N_("Lautsprecher Küche"), (11.5, 0.6), True), ("og", N_("Laptop"), (10.5, 7.5), True),
+    ("og", N_("Handy Lena"), (9.5, 2.5), False), ("eg", N_("Tablet"), (4.0, 1.5), False), ("og", N_("Handy Max"), (1.5, 1.8), False),
 ]
 # „wahre“ Ausbreitung im Beispiel: P0 je Rolle, Wandfaktor, Decke, Abgleich für die Sicht des Zugangspunkts
 TRUE_24 = {"p0": {"master": -36.0, "slave": -38.0}, "k": 1.0, "c": 13.0, "up": -4.0}
@@ -99,7 +100,7 @@ def plan_image() -> np.ndarray:
             a = (round(ox + min(x0, x1) * PPM - h), round(oy + min(y0, y1) * PPM - h))
             b = (round(ox + max(x0, x1) * PPM + h), round(oy + max(y0, y1) * PPM + h))
             cv2.rectangle(img, a, b, 0, -1)
-        cv2.putText(img, name.upper(), (round(ox), round(oy + H_M * PPM + PAD_M * PPM * 0.75 + 15)),
+        cv2.putText(img, tr(name).upper(), (round(ox), round(oy + H_M * PPM + PAD_M * PPM * 0.75 + 15)),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.6, 60, 1, cv2.LINE_AA)
     return img
 
@@ -107,7 +108,7 @@ def plan_image() -> np.ndarray:
 def floors(plan_id: str, new_id: Callable[[str], str]) -> list[Floor]:
     """Stockwerke als Ausschnitte des Planbilds; das Rendern übernimmt api.py."""
     fw, fh = floor_size_px()
-    return [Floor(id=new_id("f"), name=name, level=level, plan_id=plan_id, page=0,
+    return [Floor(id=new_id("f"), name=tr(name), level=level, plan_id=plan_id, page=0,
                   crop=Crop(x=i * fw, y=0, w=fw, h=fh), render_scale=1.0, image_w=1, image_h=1)
             for i, (_, name, level) in enumerate(FLOORS)]
 
@@ -127,7 +128,7 @@ def fill(project: Project, demo_floors: list[Floor], new_id: Callable[[str], str
         f.scale = Scale(a=px(fid, (0, -0.6)), b=px(fid, (W_M, -0.6)), length_m=W_M)
         f.walls = [Wall(id=new_id("w"), a=px(fid, (x0, y0)), b=px(fid, (x1, y1)), thickness_px=round(t * ppm, 2),
                         material=m, source="manual") for x0, y0, x1, y1, t, m in WALLS[fid]]
-        f.room_labels = [RoomLabel(pos=px(fid, ((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)), name=n) for n, r in ROOMS[fid]]
+        f.room_labels = [RoomLabel(pos=px(fid, ((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)), name=tr(n)) for n, r in ROOMS[fid]]
         if f is not base:
             f.reference_floor = base.id      # gleiche Lage: Stockwerke liegen ohne Verschiebung übereinander
 
@@ -135,16 +136,16 @@ def fill(project: Project, demo_floors: list[Floor], new_id: Callable[[str], str
     for i, (fid, name, label, role, pos, model) in enumerate(APS):
         mac = _mac(0, i + 1)
         aps.append({"fid": fid, "name": name, "role": role, "pos": pos, "key": _key("ap", mac), "measurement": {
-            "name": name, "role": role, "model": model, "mac": mac, "uplink": None,
-            "cells": [{"name": "AP:2G:0", "bssid": _mac(1, 2 * i + 1), "ssid": "Beispiel", "channel": 6, "band": "2.4"},
-                      {"name": "AP:5G:0", "bssid": _mac(1, 2 * i + 2), "ssid": "Beispiel", "channel": 36 + 16 * i, "band": "5"}]}})
-        by_fid[fid].devices.append(Placement(id=new_id("d"), key=_key("ap", mac), kind="ap", label=label, pos=px(fid, pos)))
+            "name": name, "role": role, "model": tr(model), "mac": mac, "uplink": None,
+            "cells": [{"name": "AP:2G:0", "bssid": _mac(1, 2 * i + 1), "ssid": tr("Beispiel"), "channel": 6, "band": "2.4"},
+                      {"name": "AP:5G:0", "bssid": _mac(1, 2 * i + 2), "ssid": tr("Beispiel"), "channel": 36 + 16 * i, "band": "5"}]}})
+        by_fid[fid].devices.append(Placement(id=new_id("d"), key=_key("ap", mac), kind="ap", label=tr(label), pos=px(fid, pos)))
     clients = []
     for j, (fid, name, pos, placed) in enumerate(CLIENTS):
         mac = _mac(2, j + 1)
-        clients.append((fid, name, pos, mac))
+        clients.append((fid, tr(name), pos, mac))
         if placed:
-            by_fid[fid].devices.append(Placement(id=new_id("d"), key=_key("client", mac), kind="client", label=name,
+            by_fid[fid].devices.append(Placement(id=new_id("d"), key=_key("client", mac), kind="client", label=tr(name),
                                                  pos=px(fid, pos)))
 
     b = ev.Building(project)
@@ -168,7 +169,7 @@ def fill(project: Project, demo_floors: list[Floor], new_id: Callable[[str], str
                 vals = {k: {bd: v for bd, v in bands.items() if v >= HEARD_DB} for k, bands in vals.items()}
                 vals = {k: bands for k, bands in vals.items() if bands}
                 best = max(((k, bd, v) for k, bands in vals.items() for bd, v in bands.items()), key=lambda t: t[2], default=None)
-                f.survey.append(SurveyPoint(id=new_id("s"), pos=px(fid, p), aps=vals, device="Beispiel-Handy",
+                f.survey.append(SurveyPoint(id=new_id("s"), pos=px(fid, p), aps=vals, device=tr("Beispiel-Handy"),
                                             connected={"ap": best[0], "band": best[1], "rssi": best[2]} if best else None))
 
     # Messlauf: Sicht der Zugangspunkte auf die Geräte (wie die Mesh-Liste der FRITZ!Box)

@@ -4,7 +4,7 @@
 import { api } from './api.js';
 import { el, Viewport, isTyping } from './viewport.js';
 import * as G from './geom.js';
-import { section, div, button, field } from './plans.js';
+import { section, div, button, field, makeInteractive, friendlyError } from './plans.js';
 
 const SNAP_PX = 10;      // Fangradius in Bildschirmpixeln
 const UNCERTAIN = 0.75;  // automatisch erkannte Wände unter dieser Sicherheit werden markiert
@@ -20,6 +20,9 @@ const TEXTS = {
   cancel: 'Abbrechen',
   deleteVertex: 'Ecke löschen',
   showInPlan: 'Im Plan zeigen',
+  uncertainBadge: 'unsicher',
+  setScaleNow: 'Maßstab jetzt setzen',
+  noWallsHint: 'Noch keine Wände auf diesem Stockwerk. Starte „Wände erkennen“ oder zeichne Wände mit Werkzeug W.',
 };
 
 const TOOL_ICONS = {
@@ -586,7 +589,7 @@ export class FloorView {
       this.setTool('select');
       this.onViewChange();
     } catch (err) {
-      this.ctx.toast(err.message, 'error');
+      this.ctx.toast(friendlyError(err), 'error');
     }
   }
 
@@ -613,7 +616,7 @@ export class FloorView {
       this.renderAll();
     } catch (e) {
       this.ctx.setSaveState('error');
-      this.ctx.toast(`Erkennung fehlgeschlagen: ${e.message}`, 'error');
+      this.ctx.toast(`Erkennung fehlgeschlagen: ${friendlyError(e)}`, 'error');
     }
   }
 
@@ -831,7 +834,7 @@ export class FloorView {
     try {
       this.roomsInfo = await api.rooms(this.floor.id);
     } catch (e) {
-      this.roomsInfo = { error: e.message };
+      this.roomsInfo = { error: friendlyError(e) };
     }
     if (this.tool === 'rooms') this.renderAll();
   }
@@ -930,7 +933,7 @@ export class FloorView {
       this.roomsInfo = await api.putRoomLabels(this.floor.id, labels);
       this.floor.room_labels = labels;
     } catch (e) {
-      this.ctx.toast(e.message, 'error');
+      this.ctx.toast(friendlyError(e), 'error');
     }
     this.renderAll();
   }
@@ -939,6 +942,7 @@ export class FloorView {
     const s = section(p, 'Räume');
     if (!this.ppm) {
       div(s, 'callout', 'Für Räume braucht das Stockwerk einen Maßstab (Werkzeug „Maßstab“).');
+      button(s, TEXTS.setScaleNow, () => this.setTool('scale')).className = 'primary';
       return;
     }
     const info = this.roomsInfo;
@@ -1018,7 +1022,7 @@ export class FloorView {
     try {
       this.outlineInfo = await api.outline(this.floor.id);
     } catch (e) {
-      this.outlineInfo = { error: e.message };
+      this.outlineInfo = { error: friendlyError(e) };
     }
     if (this.tool === 'area') this.renderAll();
   }
@@ -1218,6 +1222,7 @@ export class FloorView {
     s.id = 'area-panel';
     if (!this.ppm) {
       div(s, 'callout', 'Für die Hausfläche braucht das Stockwerk einen Maßstab (Werkzeug „Maßstab“).');
+      button(s, TEXTS.setScaleNow, () => this.setTool('scale')).className = 'primary';
       return;
     }
     const info = this.outlineInfo;
@@ -1351,7 +1356,6 @@ export class FloorView {
       }
       if (showLabels || sel || (this.opts.showDeviceLabels !== false && d.kind === 'ap')) {
         const attrs = { x: px(13), y: px(4), class: 'device-label', 'font-size': px(12) };
-        if (this.tool !== 'devices' && !sel) attrs.opacity = 0.78;
         const t = el('text', attrs, grp);
         t.textContent = d.label;
       }
@@ -1363,7 +1367,7 @@ export class FloorView {
       this.catalog = await api.catalog();
     } catch (e) {
       this.catalog = { measured_at: null, devices: [] };
-      this.ctx.toast(`Geräteliste nicht verfügbar: ${e.message}`, 'error');
+      this.ctx.toast(`Geräteliste nicht verfügbar: ${friendlyError(e)}`, 'error');
     }
     if (this.tool === 'devices') this.renderPanel();
   }
@@ -1427,7 +1431,9 @@ export class FloorView {
     const kinds = div(s, 'row');
     for (const [k, label] of [['all', 'Alle'], ['ap', 'Zugangspunkte'], ['shelly', 'Shellys'], ['client', 'Sonstige']]) {
       const b = button(kinds, label, () => { this.devKind = k; this.renderPanel(); });
-      if (this.devKind === k) b.classList.add('active');
+      const active = this.devKind === k;
+      if (active) b.classList.add('active');
+      b.setAttribute('aria-pressed', String(active));
     }
     const list = div(s, 'list device-list');
     const fill = () => {
@@ -1445,7 +1451,7 @@ export class FloorView {
         if (here.has(d.key)) div(head, 'badge ok', 'hier');
         else if (elsewhere.has(d.key)) div(head, 'badge', elsewhere.get(d.key));
         div(item, 'small muted', [d.area, d.detail].filter(Boolean).join(' · '));
-        item.addEventListener('click', () => {
+        const activate = () => {
           if (here.has(d.key)) {
             const dev = here.get(d.key);
             this.selDevice = dev.id;
@@ -1458,7 +1464,9 @@ export class FloorView {
             this.ctx.hint(`Klick auf den Plan setzt „${d.label}“${d.area ? ` (${d.area})` : ''}. Esc bricht ab.`);
             this.renderPanel();
           }
-        });
+        };
+        item.addEventListener('click', activate);
+        makeInteractive(item, activate);
       }
     };
     q.addEventListener('input', () => { this.devQuery = q.value; fill(); });
@@ -1568,7 +1576,9 @@ export class FloorView {
       ['scale', 'Maßstab', 'M'], ['devices', 'Geräte', 'G'], ['area', 'Hausfläche', 'H'], ['rooms', 'Räume', 'R']]) {
       const b = button(tb, '', () => this.setTool(tool));
       b.innerHTML = `<span class="tool-top">${TOOL_ICONS[tool]}<span class="key">${key}</span></span><span>${label}</span>`;
-      if (this.tool === tool) b.classList.add('active');
+      const active = this.tool === tool;
+      if (active) b.classList.add('active');
+      b.setAttribute('aria-pressed', String(active));
     }
     const f = button(tb, '', () => this.vp.fit());
     f.innerHTML = `<span class="tool-top">${TOOL_ICONS.fit}<span class="key">F</span></span><span>Ganzes Bild</span>`;
@@ -1599,7 +1609,13 @@ export class FloorView {
         div(sc, '', `1 m = ${G.fmt(s.px_per_m, 1)} px`);
         div(sc, 'small muted', `gemessen an ${G.fmt(s.length_m, 2)} m. Zwei Punkte im Plan anklicken, um neu zu eichen.`);
       } else {
-        div(sc, 'callout', 'Noch kein Maßstab. Werkzeug „Maßstab“ wählen, zwei Punkte einer bekannten Bemaßung anklicken und die Länge eingeben. Danach werden Längen und Dicken in Metern bzw. Zentimetern angezeigt.');
+        const box = div(sc, 'callout');
+        div(box, '', 'Noch kein Maßstab. Werkzeug „Maßstab“ wählen, zwei Punkte einer bekannten Bemaßung anklicken und die Länge eingeben. Danach werden Längen und Dicken in Metern bzw. Zentimetern angezeigt.');
+        if (this.tool !== 'scale') {
+          const sb = button(box, TEXTS.setScaleNow, () => this.setTool('scale'));
+          sb.className = 'primary';
+          sb.style.marginTop = '6px';
+        }
       }
     }
 
@@ -1614,6 +1630,7 @@ export class FloorView {
 
     // Erkennung und Prüfung
     const det = section(p, 'Automatische Erkennung');
+    if (!this.walls.length) div(det, 'callout', TEXTS.noWallsHint);
     const styleLabel = document.createElement('label');
     styleLabel.textContent = 'Wände im Plan';
     const style = document.createElement('select');
@@ -1665,7 +1682,7 @@ export class FloorView {
         const f2 = await api.updateFloor(floor.id, body);
         Object.assign(floor, { name: f2.name, level: f2.level });
         await ctx.refreshProject();
-      } catch (e) { ctx.toast(e.message, 'error'); }
+      } catch (e) { ctx.toast(friendlyError(e), 'error'); }
     };
     name.addEventListener('change', saveMeta);
     level.addEventListener('change', saveMeta);
@@ -1691,10 +1708,25 @@ export class FloorView {
       const w = sel[0];
       const kv = document.createElement('dl');
       kv.className = 'kv';
-      const add = (k, v) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; kv.append(dt, dd); };
+      const add = (k, v, badge = '') => {
+        const dt = document.createElement('dt');
+        dt.textContent = k;
+        const dd = document.createElement('dd');
+        dd.textContent = v;
+        if (badge) {
+          dd.append(' ');
+          const b = document.createElement('span');
+          b.className = 'badge warn';
+          b.textContent = badge;
+          dd.appendChild(b);
+        }
+        kv.append(dt, dd);
+      };
       add('Länge', G.fmtLength(G.dist(w.a, w.b), this.ppm));
       add('Quelle', w.source === 'auto' ? 'automatisch erkannt' : 'gezeichnet/korrigiert');
-      if (w.source === 'auto' && w.confidence !== null) add('Sicherheit', `${G.fmt(w.confidence * 100, 0)} %`);
+      if (w.source === 'auto' && w.confidence !== null) {
+        add('Sicherheit', `${G.fmt(w.confidence * 100, 0)} %`, this.isUncertain(w) ? TEXTS.uncertainBadge : '');
+      }
       s.appendChild(kv);
     }
     const same = (fn) => (sel.every((w) => fn(w) === fn(sel[0])) ? fn(sel[0]) : null);
@@ -1730,6 +1762,7 @@ export class FloorView {
     const ops = div(s, 'row');
     const multi = button(ops, TEXTS.addWallMode, () => { this.multiSelect = !this.multiSelect; this.renderPanel(); });
     if (this.multiSelect) multi.classList.add('active');
+    multi.setAttribute('aria-pressed', String(Boolean(this.multiSelect)));
     if (sel.length >= 2) {
       const m = button(ops, 'Zusammenführen', () => this.mergeSelected());
       m.title = 'Stücke auf einer Linie zu einer Wand verbinden (Taste Z)';
@@ -1758,7 +1791,7 @@ export class FloorView {
       this.renderAll();
       this.ctx.toast(`${res.ids.length} Außenwände ausgewählt – Material oder Dicke jetzt für alle setzen`, 'ok');
     } catch (e) {
-      this.ctx.toast(e.message, 'error');
+      this.ctx.toast(friendlyError(e), 'error');
     }
   }
 
@@ -1794,6 +1827,7 @@ export class FloorView {
       this.renderPanel();
     });
     if (this.shortPinned) peek.classList.add('active');
+    peek.setAttribute('aria-pressed', String(Boolean(this.shortPinned)));
     const update = () => {
       const n = this.shortWalls().length;
       btn.textContent = n ? `${n} Stücke löschen` : 'Keine Stücke';

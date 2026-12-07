@@ -1,0 +1,20 @@
+{
+ "Tippen zum Schließen": "Tap to close",
+ "Darstellung": "Appearance",
+ "Sprache": "Language",
+ "Automatisch": "Automatic",
+ "Gespeichert": "Saved",
+ "● Ungespeichert": "● Unsaved",
+ "Speichere …": "Saving …",
+ "Fehler beim Speichern": "Error while saving",
+ "Hell": "Light",
+ "Dunkel": "Dark",
+ "Classic": "Classic",
+ "Server nicht erreichbar: {error}": "Server not reachable: {error}",
+ "Hinweis zeigen": "Show hint",
+ "Hausfläche: {gut} % gut, {ok} % mindestens ausreichend, {weak} % mindestens schwach": "House area: {gut} % good, {ok} % at least sufficient, {weak} % at least weak",
+ "Alle gemessenen Geräte mindestens ausreichend versorgt.": "All measured devices have at least sufficient coverage.",
+ "{n} Gerät mit schwachem Signal (oben in der Liste)": "{n} device with weak signal (top of the list)",
+ "{n} Geräte mit schwachem Signal (oben in der Liste)": "{n} devices with weak signal (top of the list)",
+ "Ergebnis": "Result"
+}

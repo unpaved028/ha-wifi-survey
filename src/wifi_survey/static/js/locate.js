@@ -6,13 +6,25 @@
 import { api } from './api.js';
 import { el, Viewport, isTyping } from './viewport.js';
 import * as G from './geom.js';
-import { section, div, button } from './plans.js';
+import { section, div, button, makeInteractive, friendlyError } from './plans.js';
 
 const TAP_PX = 10;               // weiter bewegt: Verschieben statt Antippen
 const FLOOR_HEIGHT_M = 2.8;
 const Z_STRETCH = 2.4;           // Stockwerke in 3D weiter auseinander, damit man hineinsieht
 const VIOLET = 'var(--locate-violet)';
 const FOUND = 'var(--locate-found)';
+
+const TEXTS = {
+  noScaleTitle: 'Gerät suchen',
+  noScaleNoFloors: 'Noch kein Stockwerk angelegt. Lege unter „Pläne“ ein Stockwerk an und setze einen Maßstab.',
+  noScaleHint: 'Zum Suchen braucht mindestens ein Stockwerk einen Maßstab, Wände und platzierte Zugangspunkte.',
+  openPlans: 'Zu den Plänen',
+  openFloor: (name) => `„${name}“ öffnen`,
+  fritzPrefix: (msg) => `FRITZ!Box nicht erreichbar: ${msg}`,
+  fritzHint: 'Ohne FRITZ!Box-Zugang werden nur die Geräte aus dem letzten Messlauf gezeigt.',
+  noDevicesFilter: 'Kein passendes Gerät im Filter.',
+  noDevicesEmpty: 'Keine Geräte gefunden. Starte einen Messlauf oder aktualisiere die Liste.',
+};
 
 const bandLabel = (b) => (b === '2.4' ? '2,4' : b || '?');
 const when = (iso) => {
@@ -108,7 +120,7 @@ export class LocateView {
     try {
       this.list = await api.locateDevices(refresh);
     } catch (e) {
-      this.ctx.toast(e.message, 'error');
+      this.ctx.toast(friendlyError(e), 'error');
     }
     this.busy = '';
     this.renderPanel();
@@ -127,7 +139,7 @@ export class LocateView {
       const best = this.floors.find((f) => f.id === this.result.best.floor_id);
       if (best && best.id !== this.floor?.id) this.setFloor(best, false);
     } catch (e) {
-      this.ctx.toast(e.message, 'error');
+      this.ctx.toast(friendlyError(e), 'error');
     }
     this.busy = '';
     this.toTop = true;           // Ergebnis oben im Panel zeigen (auf dem Handy wäre es sonst weit unten)
@@ -161,7 +173,7 @@ export class LocateView {
         if (confirm(e.message)) await this.saveFound(true);
         return;
       }
-      ctx.toast(e.message, 'error');
+      ctx.toast(friendlyError(e), 'error');
     }
   }
 
@@ -176,7 +188,7 @@ export class LocateView {
       this.renderStage();
       this.renderPanel();
     } catch (e) {
-      this.ctx.toast(e.message, 'error');
+      this.ctx.toast(friendlyError(e), 'error');
     }
   }
 
@@ -186,9 +198,18 @@ export class LocateView {
     const p = this.ctx.panel;
     const scroll = p.scrollTop;
     p.replaceChildren();
-    if (!this.floors.length) {
-      const s = section(p, 'Gerät suchen');
-      div(s, 'muted', 'Zum Suchen braucht mindestens ein Stockwerk einen Maßstab, Wände und platzierte Zugangspunkte.');
+    const hasAps = this.floors.some((f) => (f.devices || []).some((d) => d.kind === 'ap'));
+    if (!this.floors.length || !hasAps) {
+      const s = section(p, TEXTS.noScaleTitle);
+      const allFloors = this.ctx.floorsSorted();
+      if (!allFloors.length) {
+        div(s, 'callout', TEXTS.noScaleNoFloors);
+        button(s, TEXTS.openPlans, () => this.ctx.navigate('#/plaene')).className = 'primary';
+      } else {
+        div(s, 'callout', TEXTS.noScaleHint);
+        const target = this.floors[0] || allFloors[0];
+        button(s, TEXTS.openFloor(target.name), () => this.ctx.navigate(`#/stockwerk/${target.id}`)).className = 'primary';
+      }
       return;
     }
     if (this.result) this.renderResult(p);     // Ergebnis zuerst: auf dem Handy sofort ohne Scrollen sichtbar
@@ -203,7 +224,11 @@ export class LocateView {
       const src = this.list.source === 'live' ? `Stand ${when(this.list.measured_at)} (FRITZ!Box)`
         : this.list.source === 'beispiel' ? 'Geräte des Beispielhauses' : `Stand des Messlaufs vom ${when(this.list.measured_at)}`;
       div(s, 'small muted', src);
-      if (this.list.error) div(s, 'small callout', `FRITZ!Box nicht erreichbar: ${this.list.error}`);
+      if (this.list.error) {
+        const box = div(s, 'small callout');
+        div(box, '', TEXTS.fritzPrefix(friendlyError(this.list.error)));
+        div(box, 'muted', TEXTS.fritzHint).style.marginTop = '4px';
+      }
     }
     this.renderList(p);
     this.renderFound(p);
@@ -234,14 +259,18 @@ export class LocateView {
     list.replaceChildren();
     const q = this.filter.trim().toLowerCase();
     const devs = this.list.devices.filter((d) => !q || `${d.label} ${d.ap_label} ${d.placed || ''}`.toLowerCase().includes(q));
-    if (!devs.length) div(list, 'small muted', 'Kein Gerät im WLAN gefunden.');
+    if (!devs.length) {
+      div(list, 'small muted', q ? TEXTS.noDevicesFilter : TEXTS.noDevicesEmpty);
+    }
     for (const d of devs) {
       const item = div(list, `device-item${this.device?.key === d.key ? ' selected' : ''}`);
       item.dataset.dev = d.key;
       div(item, 'title', d.label);
       div(item, 'small muted', `an ${d.ap_label} · ${bandLabel(d.band)} GHz · ${d.rssi} dBm${d.placed ? ` · platziert: ${d.placed}` : ''}`
         + `${d.findable ? ` · findbar, gemeldet ${when(d.findable.t)} (${Object.keys(d.findable.aps || {}).length} Zugangspunkte)` : ''}`);
-      item.addEventListener('click', () => { if (!this.busy) this.search(d); });
+      const searchDev = () => { if (!this.busy) this.search(d); };
+      item.addEventListener('click', searchDev);
+      makeInteractive(item, searchDev);
     }
   }
 
@@ -257,9 +286,13 @@ export class LocateView {
         const li = document.createElement('li');
         const cls = [];
         if (idx === 0) cls.push('top');
-        if (this.room === rm.key) cls.push('current');
+        if (this.room === rm.key) {
+          cls.push('current');
+          li.setAttribute('aria-current', 'true');
+        }
         li.className = cls.join(' ');
         li.dataset.room = rm.key;
+        li.setAttribute('aria-label', `${idx + 1}. ${rm.name} (${rm.floor}): ${Math.round(rm.share)} %`);
         div(li, 'room-rank-num', String(idx + 1));
         const info = div(li, 'room-rank-info');
         div(info, 'room-rank-name', rm.name);
@@ -269,10 +302,12 @@ export class LocateView {
         const fill = div(track, 'share-bar');
         fill.style.width = `${Math.min(100, Math.max(rm.share, rm.share > 0 ? 2 : 0))}%`;
         div(li, 'room-rank-pct num', `${rm.share} %`);
-        li.addEventListener('click', () => {
+        const pickRoom = () => {
           this.room = rm.key;
           this.setFloor(this.floors.find((x) => x.id === rm.floor_id), true);
-        });
+        };
+        li.addEventListener('click', pickRoom);
+        makeInteractive(li, pickRoom, null);
         ol.appendChild(li);
       });
       s.appendChild(ol);
@@ -281,6 +316,8 @@ export class LocateView {
     const b3 = button(views, '3D-Ansicht', () => { this.mode = '3d'; this.marking = false; this.show(); this.renderPanel(); });
     const b2 = button(views, 'Stockwerk', () => { this.mode = '2d'; this.show(); this.renderPanel(); });
     (this.mode === '3d' ? b3 : b2).classList.add('active');
+    b3.setAttribute('aria-pressed', String(this.mode === '3d'));
+    b2.setAttribute('aria-pressed', String(this.mode !== '3d'));
     if (this.mode === '3d') {
       const rBtn = button(views, 'Drehung zurücksetzen', () => this.reset3d());
       rBtn.title = 'Standard-Blickwinkel wiederherstellen (Taste F)';
@@ -306,7 +343,9 @@ export class LocateView {
     tbl.className = 'mini share-table';
     for (const f of r.floors) {
       const tr = tbl.insertRow();
-      tr.className = `link${f.id === this.floor?.id && this.mode === '2d' ? ' current' : ''}`;
+      const activeFloor = f.id === this.floor?.id && this.mode === '2d';
+      tr.className = `link${activeFloor ? ' current' : ''}`;
+      if (activeFloor) tr.setAttribute('aria-current', 'true');
       tr.insertCell().textContent = f.name;
       const bar = tr.insertCell();
       bar.className = 'share-cell';
@@ -316,7 +355,9 @@ export class LocateView {
       const td = tr.insertCell();
       td.className = 'num';
       td.textContent = `${f.share} %`;
-      tr.addEventListener('click', () => this.setFloor(this.floors.find((x) => x.id === f.id), true));
+      const pickFloor = () => this.setFloor(this.floors.find((x) => x.id === f.id), true);
+      tr.addEventListener('click', pickFloor);
+      makeInteractive(tr, pickFloor, null);
     }
     s.appendChild(tbl);
     const at = r.source === 'live' ? `abgefragt ${when(r.reading.measured_at)}` : `aus dem Messlauf vom ${when(r.reading.measured_at)}`;
@@ -408,10 +449,11 @@ export class LocateView {
       const hit = div(hitCell, 'found-hit');
       if (fp.room_rank != null) {
         const cls = fp.room_rank === 1 ? 'ok' : fp.room_rank === 2 ? 'ha' : 'warn';
-        div(hit, `badge ${cls}`, `${fp.room_rank}. Raum`);
+        const prefix = fp.room_rank === 1 ? '★ ' : '';
+        div(hit, `badge ${cls}`, `${prefix}${fp.room_rank}. Raum`);
       }
       const detail = div(hit, 'found-hit-detail');
-      detail.textContent = fp.in_region ? '50-%-Bereich' : 'außerhalb';
+      detail.textContent = fp.in_region ? '✓ 50-%-Bereich' : '○ außerhalb';
       if (fp.error_m != null) {
         detail.append(' · ');
         const dist = document.createElement('span');
@@ -420,8 +462,10 @@ export class LocateView {
         detail.appendChild(dist);
       }
       const del = document.createElement('button');
+      del.type = 'button';
       del.textContent = '✕';
       del.title = 'Fundort löschen';
+      del.setAttribute('aria-label', `Fundort ${fp.label || fp.device || ''} löschen`.replace(/\s+/g, ' ').trim());
       del.className = 'danger';
       del.addEventListener('click', () => this.deleteFound(f, fp));
       tr.insertCell().appendChild(del);

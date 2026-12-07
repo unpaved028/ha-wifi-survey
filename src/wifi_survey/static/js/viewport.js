@@ -88,6 +88,12 @@ export class Viewport {
     return [p[0] * this.s + this.tx, p[1] * this.s + this.ty];
   }
 
+  /** Sichtbarer Ausschnitt in Welteinheiten: {x0, y0, x1, y1}. */
+  visibleBox() {
+    const r = this.svg.getBoundingClientRect();
+    return { x0: -this.tx / this.s, y0: -this.ty / this.s, x1: (r.width - this.tx) / this.s, y1: (r.height - this.ty) / this.s };
+  }
+
   // Pixel auf dem Bildschirm in Welteinheiten
   px(n) {
     return n / this.s;

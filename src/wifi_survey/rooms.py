@@ -20,6 +20,7 @@ import cv2
 import numpy as np
 
 from . import evaluate as ev
+from .i18n import lang, tr
 from .models import Floor
 
 # Lücken bis zu dieser Breite (Türen) trennen Räume. Türöffnungen in Plänen und erkannten Wänden sind oft breiter als
@@ -42,11 +43,11 @@ def compute(floor: Floor, areas: dict[str, str] | None = None) -> dict:
     "grid": wie evaluate.floor_grid}. Je Raum: id (1 …), name, source („user“, „ha“, „auto“), area_m2,
     anchor (Bildpixel, gut innerhalb), contours (Bildpixel), labels (Indizes der Namensschilder darin)."""
     if not floor.scale:
-        raise ValueError("Für Räume braucht das Stockwerk einen Maßstab.")
+        raise ValueError(tr("Für Räume braucht das Stockwerk einen Maßstab."))
     areas = areas or {}
     key = (floor.id, floor.model_dump_json(include={"walls", "outline", "scale", "devices", "room_labels",
                                                     "survey", "found"}),
-           tuple(sorted((k, v) for k, v in areas.items() if any(d.key == k for d in floor.devices))))
+           tuple(sorted((k, v) for k, v in areas.items() if any(d.key == k for d in floor.devices))), lang())
     hit = _cache.get(key)
     if hit is not None:
         return hit
@@ -125,7 +126,7 @@ def compute(floor: Floor, areas: dict[str, str] | None = None) -> dict:
             top = sorted(found.items(), key=lambda t: (-t[1], t[0].lower()))[:MAX_NAMES]
             rm["name"], rm["source"] = " / ".join(a for a, _ in top), "ha"
         else:
-            rm["name"], rm["source"] = f"Raum {i}", "auto"
+            rm["name"], rm["source"] = tr("Raum {n}", n=i), "auto"
         rm["ha_areas"] = [a for a, _ in sorted(found.items(), key=lambda t: (-t[1], t[0].lower()))]
     # gleiche Namen aus HA (Geräte eines Bereichs in zwei Räumen) durchzählen, damit die Liste der Suche eindeutig bleibt
     seen: Counter[str] = Counter()

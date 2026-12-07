@@ -1,5 +1,23 @@
 # Änderungen
 
+## 1.10.0
+- Plan labels: measured values of points and devices are placed where there is room, never on top of each other or cut off at the edge, also on the phone / Beschriftungen im Plan: Messwerte von Punkten und Geräten stehen dort, wo Platz ist, nie übereinander oder abgeschnitten am Rand, auch am Handy
+- Coverage: the result comes first, with a bar for the house area by quality; house overview and devices before simulation and recommendation; number of devices with a weak signal / Auswertung: Das Ergebnis steht oben, mit Balken der Hausfläche nach Güte; Haus und Geräte vor Simulation und Empfehlung; Zahl der Geräte mit schwachem Signal
+- Hints: closing a hint hides only that one; “Show hint” in the status bar brings it back / Hinweise: Wegklicken verbirgt nur diesen einen; „Hinweis zeigen“ in der Statusleiste holt ihn zurück
+
+## 1.9.1
+- Example house in English: the placed devices (TV, printer, kitchen speaker, laptop) now carry English names too / Beispielhaus auf Englisch: Auch die platzierten Geräte tragen jetzt englische Namen
+- Example house: “Measure here” stays off on the phone, since the example has fixed measuring points; before, it ended in an error / Beispielhaus: „Hier messen“ bleibt am Handy aus, weil das Beispiel feste Messpunkte hat; vorher endete es mit einer Fehlermeldung
+- Automatic walkthrough of the user interface with the example house in the public tests / Automatischer Rundgang durch die Oberfläche mit dem Beispielhaus in den öffentlichen Tests
+
+## 1.9.0
+- Accessibility: stronger contrast in all themes, visible keyboard focus, operation by keyboard and screen reader, ratings shown by shape and text, not by colour alone, reduced motion respected / Zugänglichkeit: stärkere Kontraste in allen Darstellungen, sichtbarer Fokus, Bedienung mit Tastatur und Bildschirmleser, Bewertungen auch über Form und Text statt nur Farbe, weniger Bewegung, wenn gewünscht
+- Coverage, simulation, measuring and alignment laid out more clearly / Auswertung, Simulation, Messen und Ausrichten übersichtlicher
+- Every view without data says in one sentence what to do, with a button; clearer error messages / Jede Ansicht ohne Daten sagt in einem Satz, was zu tun ist, mit Knopf; verständlichere Fehlermeldungen
+
+## 1.8.0
+- Languages: English and German. The app follows the language of your Home Assistant profile or browser, or the choice in the menu at the top right. Messages, hints and the example house are already translated; the rest of the user interface follows / Sprachen: Englisch und Deutsch. Die App folgt der Sprache des Profils in Home Assistant oder des Browsers, oder der Wahl im Menü oben rechts. Meldungen, Hinweise und das Beispielhaus sind schon übersetzt, die übrige Oberfläche folgt
+
 ## 1.7.0
 - Phone and tablet: plan on top, tools below; hints and messages no longer cover the plan or buttons and close with a tap; larger touch targets; buttons for everything that needed a key or the mouse before / Handy und Tablet: Plan oben, Werkzeuge darunter; Hinweise und Meldungen verdecken nichts mehr und schließen per Tippen; größere Ziele für den Finger; Knöpfe für alles, was vorher eine Taste oder die Maus brauchte
 - Start page without a project: two clear choices, upload your plan or load the example house / Startseite ohne Projekt: zwei klare Wege, eigenen Plan hochladen oder Beispielhaus laden

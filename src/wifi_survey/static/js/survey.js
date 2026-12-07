@@ -5,8 +5,8 @@
 import { api } from './api.js';
 import { el, Viewport, isTyping } from './viewport.js';
 import * as G from './geom.js';
-import { section, div, button } from './plans.js';
-import { RATING_COLOR } from './evaluate.js';
+import { section, div, button, makeInteractive, friendlyError } from './plans.js';
+import { RATING_COLOR, RATING_LABEL } from './evaluate.js';
 
 const SCAN_WAIT_MS = 8000;   // so lange auf frische Scan-Ergebnisse warten
 const TAP_PX = 10;           // weiter bewegt: Verschieben statt Antippen
@@ -15,6 +15,16 @@ const parse = (json) => { try { return JSON.parse(json); } catch { return null; 
 const bandOf = (f) => (f >= 2400 && f <= 2500 ? '2,4' : f >= 4900 && f <= 5900 ? '5' : f >= 5925 && f <= 7125 ? '6' : '?');
 const bandLabel = (b) => (b === '2.4' ? '2,4' : b);
 const rating = (v) => (v >= -60 ? 'gut' : v >= -70 ? 'ausreichend' : v >= -80 ? 'schwach' : 'kritisch');
+
+const TEXTS = {
+  findableOn: 'Ein',
+  findableOff: 'Aus',
+  findableLast: (status, time) => `zuletzt: ${status}${time ? ` (${time})` : ''}`,
+  noFloors: 'Noch kein Stockwerk angelegt. Lege zuerst unter „Pläne“ ein Stockwerk an.',
+  openPlans: 'Zu den Plänen',
+  demoNotice: 'Im Beispielhaus sind feste Messpunkte hinterlegt. Für eigene Messungen auf der Startseite das Beispielhaus beenden.',
+  openStart: 'Zur Startseite',
+};
 
 export class SurveyView {
   constructor(ctx, floorId) {
@@ -122,17 +132,29 @@ export class SurveyView {
     const { points, here } = this.layer;
     points.replaceChildren();
     here.replaceChildren();
+    const lay = G.labelLayout(px, this.vp.visibleBox());
+    const labels = [];
     (this.floor.survey || []).forEach((p, i) => {
       const best = this.best(p);
+      const r = best ? rating(best.rssi) : '';
       const g = el('g', { transform: `translate(${p.pos[0]} ${p.pos[1]})`, 'data-pt': p.id, style: 'cursor:pointer' }, points);
       if (this.selected === p.id) el('circle', { r: px(15), class: 'device-ring' }, g);
-      el('rect', { x: -px(8), y: -px(8), width: px(16), height: px(16), transform: 'rotate(45)', fill: best ? RATING_COLOR[rating(best.rssi)] : 'var(--dev-unmeasured)',
+      if (r === 'schwach' || r === 'kritisch') el('circle', { r: px(13.5), class: 'eval-weak-ring' }, g);
+      el('rect', { x: -px(8), y: -px(8), width: px(16), height: px(16), transform: 'rotate(45)', fill: best ? RATING_COLOR[r] : 'var(--dev-unmeasured)',
         stroke: 'var(--handle-fill)', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' }, g);
-      if (this.vp.s >= 0.45 || this.selected === p.id) {
-        const t = el('text', { x: px(12), y: px(4), class: 'device-label', 'font-size': px(12) }, g);
-        t.textContent = `${i + 1}${best ? ` ${best.rssi}` : ''}`;
-      }
+      lay.obstacle(p.pos, px(9));
+      const sel = this.selected === p.id;
+      labels.push({ g, pos: p.pos, force: sel, prio: sel ? 0 : (r === 'schwach' || r === 'kritisch') ? 1 : 2,
+        texts: [`${i + 1}${best ? ` ${best.rssi}` : ''}`, best ? `${best.rssi}` : null] });
     });
+    // Beschriftungen nur dort, wo Platz ist (geom.labelLayout), wichtige zuerst
+    labels.sort((a, b) => a.prio - b.prio);
+    for (const l of labels) {
+      const res = lay.place(l.pos, l.texts, px(12), px(11), l.force);
+      if (!res) continue;
+      const t = el('text', { x: res.x, y: res.y, 'text-anchor': res.anchor, class: 'device-label', 'font-size': px(12) }, l.g);
+      t.textContent = res.text;
+    }
     if (this.here) {
       const g = el('g', { transform: `translate(${this.here[0]} ${this.here[1]})` }, here);
       el('circle', { r: px(16), fill: 'var(--ring-fill)', stroke: 'var(--accent)', 'stroke-width': 3, 'vector-effect': 'non-scaling-stroke' }, g);
@@ -175,7 +197,7 @@ export class SurveyView {
   }
 
   async measure(btn) {
-    if (!this.here || this.busy) return;
+    if (!this.here || this.busy || this.ctx.project?.demo) return;
     this.busy = true;
     btn.disabled = true;
     btn.textContent = 'Messe … (WLAN-Scan)';
@@ -199,7 +221,7 @@ export class SurveyView {
       this.last = { point, fresh, started };
       this.here = null;
     } catch (e) {
-      this.ctx.toast(e.message, 'error');
+      this.ctx.toast(friendlyError(e), 'error');
     }
     this.busy = false;
     this.renderOverlay();
@@ -213,7 +235,7 @@ export class SurveyView {
       if (this.selected === id) this.selected = null;
       if (this.last?.point.id === id) this.last = null;
     } catch (e) {
-      this.ctx.toast(e.message, 'error');
+      this.ctx.toast(friendlyError(e), 'error');
     }
     this.renderOverlay();
     this.renderPanel();
@@ -228,7 +250,17 @@ export class SurveyView {
     p.replaceChildren();
     const head = section(p, 'Messen mit dem Handy');
     const floors = ctx.floorsSorted();
-    if (!floors.length) { div(head, 'muted', 'Noch keine Stockwerke.'); return; }
+    if (!floors.length) {
+      div(head, 'callout', TEXTS.noFloors);
+      button(head, TEXTS.openPlans, () => ctx.navigate('#/plaene')).className = 'primary';
+      return;
+    }
+    if (ctx.project?.demo) {
+      const box = div(head, 'callout');
+      div(box, 'small', TEXTS.demoNotice);
+      const b = button(box, TEXTS.openStart, () => ctx.navigate('#/start'));
+      b.style.marginTop = '6px';
+    }
     const sel = document.createElement('select');
     for (const f of floors) sel.appendChild(new Option(f.name, f.id, false, f.id === this.floor.id));
     sel.addEventListener('change', () => ctx.navigate(`#/messen/${sel.value}`));
@@ -319,7 +351,7 @@ export class SurveyView {
       this.aps = (await api.surveyAps()).aps;
       this.ctx.toast(to ? `Zugeordnet: ${this.apLabel(to)}` : 'Zuordnung entfernt', 'ok');
     } catch (e) {
-      this.ctx.toast(e.message, 'error');
+      this.ctx.toast(friendlyError(e), 'error');
     }
     this.renderPanel();
   }
@@ -354,12 +386,12 @@ export class SurveyView {
       button(s, 'Standort einschalten', () => this.app.openLocationSettings());
     }
     if (perm.wifi_enabled === false) div(s, 'callout', 'WLAN ist ausgeschaltet.');
-    this.liveEl = div(s, 'small', '');
+    this.liveEl = div(s, 'live-status', '');
     this.updateLive();
     div(s, 'small muted', this.here ? 'Position gesetzt. Kurz stehen bleiben, dann messen.' : 'Auf den Plan tippen, wo du gerade stehst.');
     const b = button(s, 'Hier messen', () => this.measure(b));
     b.className = 'primary big';
-    b.disabled = !this.here || this.busy;
+    b.disabled = !this.here || this.busy || Boolean(this.ctx.project?.demo);   // Beispielhaus: Server nimmt keine Messpunkte an
     if (this.last) {
       const { point, fresh, started } = this.last;
       const parts = Object.entries(point.aps).map(([key, bands]) => `${this.apLabel(key)} ${Object.entries(bands)
@@ -380,10 +412,12 @@ export class SurveyView {
   renderFindable(p) {
     const st = parse(this.app.findable()) || {};
     const s = section(p, 'Dieses Handy findbar machen');
-    div(s, 'small muted', 'Im Hintergrund prüft die App etwa alle 15 Minuten, ob das Handy im WLAN des Hauses ruht: Bildschirm aus '
-      + 'oder am Ladekabel, dazu zweimal derselbe Zugangspunkt mit fast gleichem Signal. Nur dann meldet sie einen WLAN-Scan, und nur, '
-      + 'wenn sich seit der letzten Meldung etwas geändert hat. „Suchen“ findet das Handy damit über alle Zugangspunkte. '
-      + 'Kein GPS, kein Bluetooth; gemeldet werden nur die Zugangspunkte des Hauses, der Server behält nur die letzte Meldung.');
+    const t = (ms) => (ms ? new Date(ms).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
+    const statusBox = div(s, 'findable-status');
+    const badge = div(statusBox, `badge ${st.enabled ? 'ok' : ''}`, st.enabled ? TEXTS.findableOn : TEXTS.findableOff);
+    badge.setAttribute('aria-label', `Status: ${st.enabled ? TEXTS.findableOn : TEXTS.findableOff}`);
+    if (st.status) div(statusBox, 'muted', TEXTS.findableLast(st.status, st.status_t ? t(st.status_t) : ''));
+    if (st.report_t) div(s, 'small muted', `Letzte Meldung: ${t(st.report_t)}${st.report_name ? `, auf dem Server als „${st.report_name}“` : ''}.`);
     if (st.enabled && !st.background_location) {
       div(s, 'callout', 'Android gibt WLAN-Werte im Hintergrund nur mit Standort „Immer zulassen“ heraus. Ohne diese Freigabe kann die App nicht melden.');
       button(s, 'Standort „Immer zulassen“', () => this.app.requestBackgroundLocation()).className = 'primary';
@@ -398,9 +432,10 @@ export class SurveyView {
     });
     now.disabled = !!this.findableBusy;
     now.title = 'Sofort einen Scan melden, ohne auf die Ruhe zu warten (zum Ausprobieren)';
-    const t = (ms) => (ms ? new Date(ms).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
-    div(s, 'small', `${st.enabled ? 'Ein' : 'Aus'}${st.status ? ` · zuletzt: ${st.status}${st.status_t ? ` (${t(st.status_t)})` : ''}` : ''}`);
-    if (st.report_t) div(s, 'small muted', `Letzte Meldung: ${t(st.report_t)}${st.report_name ? `, auf dem Server als „${st.report_name}“` : ''}.`);
+    div(s, 'small muted', 'Im Hintergrund prüft die App etwa alle 15 Minuten, ob das Handy im WLAN des Hauses ruht: Bildschirm aus '
+      + 'oder am Ladekabel, dazu zweimal derselbe Zugangspunkt mit fast gleichem Signal. Nur dann meldet sie einen WLAN-Scan, und nur, '
+      + 'wenn sich seit der letzten Meldung etwas geändert hat. „Suchen“ findet das Handy damit über alle Zugangspunkte. '
+      + 'Kein GPS, kein Bluetooth; gemeldet werden nur die Zugangspunkte des Hauses, der Server behält nur die letzte Meldung.');
   }
 
   setFindable(on) {
@@ -415,22 +450,25 @@ export class SurveyView {
     if (!pts.length) { div(s, 'small muted', 'Noch keine Messpunkte.'); return; }
     pts.forEach((pt, i) => {
       const best = this.best(pt);
+      const r = best ? rating(best.rssi) : '';
       const row = div(s, `ev-device${this.selected === pt.id ? ' selected' : ''}`);
       const top = div(row, 'row');
-      const dot = div(top, 'device-dot');
-      dot.style.background = best ? RATING_COLOR[rating(best.rssi)] : 'var(--dev-unmeasured)';
+      const dot = div(top, `device-dot${r ? ` ${r}` : ''}`);
+      dot.style.background = r ? RATING_COLOR[r] : 'var(--dev-unmeasured)';
       const t = div(top, 'title', `Messpunkt ${i + 1}`);
       t.style.flex = '1';
-      div(top, `rssi ${best ? rating(best.rssi) : ''}`, best ? `${best.rssi} dBm` : '–');
+      div(top, `rssi ${r}`, best ? `${best.rssi} dBm (${RATING_LABEL[r] || r})` : '–');
       const when = new Date(pt.t).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
       div(row, 'small muted', `${best ? `bester: ${this.apLabel(best.key)}, ${bandLabel(best.band)} GHz · ` : ''}${Object.keys(pt.aps).length} Zugangspunkte · ${when}`);
       if (this.selected === pt.id) button(row, 'Messpunkt löschen', () => this.remove(pt.id)).className = 'danger';
-      row.addEventListener('click', () => {
+      const selectPt = () => {
         this.selected = pt.id;
         this.vp.centerOn(pt.pos, Math.max(this.vp.s, 0.9));
         this.renderOverlay();
         this.renderPanel();
-      });
+      };
+      row.addEventListener('click', selectPt);
+      makeInteractive(row, selectPt);
     });
     div(s, 'small muted', 'Die Werte fließen in die Eichung der Auswertung ein (2,4 GHz). 5-GHz-Werte werden gespeichert für die Auswertung je Band.');
   }

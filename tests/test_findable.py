@@ -9,7 +9,14 @@ from wifi_survey import api as api_mod
 from wifi_survey import evaluate as ev
 from wifi_survey import findable, fritz, locate
 
-from .test_locate import AP1, AP2, PHONE, client_store, house, rssi_at  # noqa: F401 (Fixture)
+from .test_locate import (  # noqa: F401 (Fixture)
+    AP1,
+    AP2,
+    PHONE,
+    client_store,
+    house,
+    rssi_at,
+)
 
 PHONE_MAC = "AA:BB:CC:00:11:22"   # wie der Client „Handy“ im Messlauf von house()
 

@@ -23,6 +23,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from . import evaluate as ev
+from .i18n import tr
 from .models import Floor, SimulationRequest
 
 UTIL_LOW, UTIL_HIGH = -80.0, -60.0
@@ -257,12 +258,13 @@ class Scene:
                 if res is not None:
                     uplinks.append({"label": a.label, "rssi": round(res[0]), "ok": res[0] >= UPLINK_MIN_DBM, "basis": res[1]})
             elif a.uplink == "LAN":
-                warnings.append(f"{a.label} hängt per LAN: Am neuen Platz braucht er eine Netzwerkdose.")
+                warnings.append(tr("{ap} hängt per LAN: Am neuen Platz braucht er eine Netzwerkdose.", ap=a.label))
             elif a.role == "slave":
-                warnings.append(f"{a.label}: Anbindung unbekannt (LAN oder WLAN). Hängt er per LAN, braucht er am neuen "
-                                "Platz eine Netzwerkdose; per WLAN muss die FRITZ!Box dort gut ankommen.")
+                warnings.append(tr("{ap}: Anbindung unbekannt (LAN oder WLAN). Hängt er per LAN, braucht er am neuen "
+                                   "Platz eine Netzwerkdose; per WLAN muss die FRITZ!Box dort gut ankommen.", ap=a.label))
         if self.master and self.master.key in req.off:
-            warnings.append("Ohne FRITZ!Box haben die Repeater keine Verbindung ins Internet; die Karte zeigt nur die Funkversorgung.")
+            warnings.append(tr("Ohne FRITZ!Box haben die Repeater keine Verbindung ins Internet; "
+                               "die Karte zeigt nur die Funkversorgung."))
 
         out = {"floors": floors, "devices": devices, "weak_devices": weak, "uplinks": uplinks, "warnings": warnings,
                "score": {"before": round(self.score(aps0) * 100, 1), "after": round(self.score(aps1) * 100, 1)}}

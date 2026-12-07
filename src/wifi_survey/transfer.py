@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
+from .i18n import tr
 from .models import Project
 from .store import Store
 
@@ -69,7 +70,7 @@ def _check_names(infos: list[zipfile.ZipInfo]) -> None:
     if len(infos) > MAX_FILES:
         raise ValueError(f"zu viele Dateien ({len(infos)})")
     if sum(i.file_size for i in infos) > MAX_BYTES:
-        raise ValueError("entpackt größer als 500 MB")
+        raise ValueError(tr("entpackt größer als 500 MB"))
     for i in infos:
         p = PurePosixPath(i.filename)
         if "\\" in i.filename or p.is_absolute() or ".." in p.parts or len(p.parts) < 2 or p.parts[0] not in TOP_DIRS:
@@ -83,17 +84,17 @@ def import_zip(source: BinaryIO, store: Store) -> dict:
         try:
             manifest = json.loads(zf.read(MANIFEST))
         except KeyError:
-            raise ValueError("keine Exportdatei von wifi-survey") from None
+            raise ValueError(tr("keine Exportdatei von wifi-survey")) from None
         if manifest.get("format") != FORMAT:
-            raise ValueError("keine Exportdatei von wifi-survey")
+            raise ValueError(tr("keine Exportdatei von wifi-survey"))
         if int(manifest.get("version", 0)) > FORMAT_VERSION:
-            raise ValueError("Die Datei stammt aus einer neueren Version; bitte zuerst aktualisieren.")
+            raise ValueError(tr("Die Datei stammt aus einer neueren Version; bitte zuerst aktualisieren."))
         infos = [i for i in zf.infolist() if not i.is_dir() and i.filename != MANIFEST]
         _check_names(infos)
         try:
             project = Project.model_validate_json(zf.read("projekt/projekt.json"))
         except KeyError:
-            raise ValueError("projekt.json fehlt") from None
+            raise ValueError(tr("projekt.json fehlt")) from None
         staging = Path(tempfile.mkdtemp(prefix=".import-", dir=data_dir))
         try:
             for i in infos:

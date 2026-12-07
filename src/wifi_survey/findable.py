@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import survey as survey_io
 from .catalog import norm_mac
+from .i18n import tr
 from .models import FindableIn, SurveyIn
 
 MAX_AGE_H = 48
@@ -97,22 +98,23 @@ def usable(report: dict | None, dev: dict | None) -> tuple[bool, str]:
     if report is None:
         return False, ""
     if not report.get("n"):
-        return False, "Die letzte Meldung des Handys enthält keinen Zugangspunkt des Hauses."
+        return False, tr("Die letzte Meldung des Handys enthält keinen Zugangspunkt des Hauses.")
     if len(report.get("aps") or {}) < MIN_APS:
-        return False, ("Die letzte Meldung des Handys enthält nur den verbundenen Zugangspunkt; "
-                       "damit lässt sich nicht genauer suchen als mit dem Wert der FRITZ!Box.")
+        return False, tr("Die letzte Meldung des Handys enthält nur den verbundenen Zugangspunkt; "
+                          "damit lässt sich nicht genauer suchen als mit dem Wert der FRITZ!Box.")
     age = age_h(report)
     if age > MAX_AGE_H:
-        return False, f"Die letzte Meldung des Handys ist {age:.0f} Stunden alt."
+        return False, tr("Die letzte Meldung des Handys ist {h:.0f} Stunden alt.", h=age)
     ap = (report.get("connected") or {}).get("ap")
     if dev and ap and ap != dev.get("ap"):
-        return False, "Das Handy hängt inzwischen an einem anderen Zugangspunkt als bei seiner letzten Meldung; es wurde wohl bewegt."
+        return False, tr("Das Handy hängt inzwischen an einem anderen Zugangspunkt als bei seiner letzten Meldung; "
+                         "es wurde wohl bewegt.")
     fr = report.get("fritz") or {}
     if dev and fr.get("rssi") is not None and fr.get("ap") == dev.get("ap") and fr.get("band") == dev.get("band"):
         delta = abs(int(dev["rssi"]) - int(fr["rssi"]))
         if delta > MOVED_DB:
-            return False, (f"Das Signal an der FRITZ!Box hat sich seit der Meldung um {delta} dB geändert "
-                           f"({fr['rssi']} → {dev['rssi']} dBm); das Handy wurde wohl bewegt.")
+            return False, tr("Das Signal an der FRITZ!Box hat sich seit der Meldung um {delta} dB geändert "
+                              "({then} → {now} dBm); das Handy wurde wohl bewegt.", delta=delta, then=fr["rssi"], now=dev["rssi"])
     return True, ""
 
 

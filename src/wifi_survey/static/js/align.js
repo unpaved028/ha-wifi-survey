@@ -4,8 +4,15 @@
 import { api } from './api.js';
 import { el, Viewport, isTyping } from './viewport.js';
 import * as G from './geom.js';
-import { section, div, button, field } from './plans.js';
+import { section, div, button, field, friendlyError } from './plans.js';
 import { slider } from './floor.js';
+
+const TEXTS = {
+  needTwoFloors: 'Mindestens zwei Stockwerke anlegen, um sie übereinander auszurichten.',
+  needTwoScales: 'Zum Ausrichten brauchen mindestens zwei Stockwerke einen Maßstab. Stockwerk öffnen, Werkzeug „Maßstab“ wählen und an einer Bemaßung kalibrieren.',
+  openPlans: 'Zu den Plänen',
+  openFloorScale: (name) => `„${name}“ öffnen (Maßstab setzen)`,
+};
 
 const HINTS = {
   move: 'Ziehen verschiebt das ausgewählte Stockwerk (blau). Drehung über die Felder links. Mausrad zoomt, Leertaste + Ziehen verschiebt die Ansicht.',
@@ -157,12 +164,19 @@ export class AlignView {
     const { ctx } = this;
     const p = ctx.panel;
     p.replaceChildren();
-    const floors = ctx.floorsSorted().filter((f) => f.scale);
+    const allFloors = ctx.floorsSorted();
+    const floors = allFloors.filter((f) => f.scale);
     if (floors.length < 2) {
       const s = section(p, 'Ausrichten');
-      div(s, 'callout', 'Mindestens zwei Stockwerke brauchen einen Maßstab. Stockwerk öffnen, Werkzeug „Maßstab“ wählen und an einer Bemaßung kalibrieren.');
-      const missing = ctx.floorsSorted().filter((f) => !f.scale);
-      for (const f of missing) button(s, `${f.name} öffnen`, () => ctx.navigate(`#/stockwerk/${f.id}`));
+      if (allFloors.length < 2) {
+        div(s, 'callout', TEXTS.needTwoFloors);
+        button(s, TEXTS.openPlans, () => ctx.navigate('#/plaene')).className = 'primary';
+      } else {
+        div(s, 'callout', TEXTS.needTwoScales);
+        for (const f of allFloors.filter((x) => !x.scale)) {
+          button(s, TEXTS.openFloorScale(f.name), () => ctx.navigate(`#/stockwerk/${f.id}`));
+        }
+      }
       return;
     }
     const s = section(p, 'Stockwerke');
@@ -196,7 +210,9 @@ export class AlignView {
     const tb = div(tools, 'toolbar');
     for (const [tool, label] of [['move', 'Verschieben'], ['pairs', 'Punktpaare'], ['pan', 'Ansicht']]) {
       const b = button(tb, label, () => this.setTool(tool));
-      if (this.tool === tool) b.classList.add('active');
+      const active = this.tool === tool;
+      if (active) b.classList.add('active');
+      b.setAttribute('aria-pressed', String(active));
     }
     if (this.tool === 'pairs') {
       const n = this.pairs.length;
@@ -212,6 +228,7 @@ export class AlignView {
     const dx = field(grid, 'Verschiebung x (m)', 'text', G.fmt(t.dx_m, 3));
     const dy = field(grid, 'Verschiebung y (m)', 'text', G.fmt(t.dy_m, 3));
     const rot = field(tf, 'Drehung (Grad, um die Bildmitte)', 'text', G.fmt(t.rot_deg, 2));
+    for (const inp of [dx, dy, rot]) inp.inputMode = 'decimal';
     const initial = { dx: dx.value, dy: dy.value, rot: rot.value };
     const apply = () => {
       const nx = G.parseNumber(dx.value);
@@ -225,7 +242,7 @@ export class AlignView {
       this.afterTransform();
     };
     for (const i of [dx, dy, rot]) i.addEventListener('change', apply);
-    const row = div(tf, 'row');
+    const row = div(tf, 'toolbar four');
     for (const step of [-1, -0.1, 0.1, 1]) {
       button(row, `${step > 0 ? '+' : '−'}${G.fmt(Math.abs(step), step % 1 ? 1 : 0)}°`, () => {
         this.rotateAboutCenter(this.cur.transform.rot_deg + step);
@@ -299,7 +316,7 @@ export class AlignView {
     this.saving = api.updateFloor(f.id, { transform: f.transform, reference_floor: this.ref.id })
       .then(() => { this.retryDelay = 0; if (!this.dirty) this.ctx.setSaveState('saved'); })
       .catch((e) => {
-        if (!this.retryDelay) this.ctx.toast(`Speichern fehlgeschlagen, neuer Versuch läuft: ${e.message}`, 'error');
+        if (!this.retryDelay) this.ctx.toast(`Speichern fehlgeschlagen, neuer Versuch läuft: ${friendlyError(e)}`, 'error');
         this.dirty = true;
         this.retryDelay = Math.min(30000, (this.retryDelay || 1500) * 2);
         this.ctx.setSaveState('error', `Speichern fehlgeschlagen – neuer Versuch in ${Math.round(this.retryDelay / 1000)} s`);

@@ -10,6 +10,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+from .i18n import tr
+
 HASS_ENV = Path(os.environ.get("WIFI_SURVEY_HASS_ENV", Path.home() / ".config" / "hass.env"))
 SUPERVISOR_CORE = "http://supervisor/core"   # HA-API für Apps, Token in SUPERVISOR_TOKEN
 _HA_CACHE: dict = {"at": 0.0, "data": {}}
@@ -72,7 +74,7 @@ def ha_names() -> dict[str, dict[str, str]]:
     access = ha_access()
     try:
         if access is None:
-            raise OSError("kein Zugang zu Home Assistant")
+            raise OSError(tr("kein Zugang zu Home Assistant"))
         base, token = access
         req = urllib.request.Request(
             base + "/api/template",

@@ -31,6 +31,7 @@ import numpy as np
 from . import evaluate as ev
 from . import rooms as rooms_io
 from .catalog import norm_mac
+from .i18n import tr
 from .models import Floor, FoundPoint, Project
 from .survey import valid_rssi
 
@@ -77,7 +78,7 @@ def _png(dens: np.ndarray, vmax: float) -> str:
     rgba[..., 3] = np.where(dens > 0, np.maximum(a, 18), 0).astype(np.uint8)
     ok, buf = cv2.imencode(".png", cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGRA))
     if not ok:
-        raise ValueError("Karte ließ sich nicht erzeugen")
+        raise ValueError(tr("Karte ließ sich nicht erzeugen"))
     return "data:image/png;base64," + base64.b64encode(buf.tobytes()).decode()
 
 
@@ -124,7 +125,7 @@ def locate(base: dict, evals: dict[str, dict], floors: list[Floor], reading: dic
             like = like / (1.0 + np.exp(-(margin + ASSOC_MARGIN_DB) / ASSOC_SLOPE_DB))
         dens[f.id] = np.where(e["_grid"]["inside"], like, 0.0)
     res = _summarize(dens, evals, floors,
-                     "Zu diesem Signal passt keine Stelle im Haus (Zugangspunkt nicht platziert oder keine Hausfläche).")
+                     tr("Zu diesem Signal passt keine Stelle im Haus (Zugangspunkt nicht platziert oder keine Hausfläche)."))
     return {"reading": {"ap": key, "band": band, "rssi": int(rssi), "measured_at": reading.get("measured_at")},
             "sigma_db": round(sigma, 1), "offset_db": round(offset, 1), "skipped": skipped, "scan": None, **res}
 
@@ -176,7 +177,7 @@ def locate_scan(base: dict, evals: dict[str, dict], floors: list[Floor], report:
     vals = [(k, b, float(v)) for k, bands in report.get("aps", {}).items() for b, v in bands.items()
             if k in model["p0"] and b in ("2.4", "5") and valid_rssi(v)]
     if not vals:
-        raise ValueError("Der Scan des Handys enthält keinen platzierten Zugangspunkt.")
+        raise ValueError(tr("Der Scan des Handys enthält keinen platzierten Zugangspunkt."))
     logs, skipped = {}, []
     for f in floors:
         e = evals.get(f.id)
@@ -195,9 +196,9 @@ def locate_scan(base: dict, evals: dict[str, dict], floors: list[Floor], report:
         logs[f.id] = np.where(e["_grid"]["inside"], ll, -np.inf)
     top = max((float(np.max(x)) for x in logs.values()), default=-np.inf)
     if not np.isfinite(top):
-        raise ValueError("Zum Scan des Handys passt keine Stelle im Haus (keine Hausfläche).")
+        raise ValueError(tr("Zum Scan des Handys passt keine Stelle im Haus (keine Hausfläche)."))
     res = _summarize({fid: np.exp(x - top) for fid, x in logs.items()}, evals, floors,
-                     "Zum Scan des Handys passt keine Stelle im Haus.")
+                     tr("Zum Scan des Handys passt keine Stelle im Haus."))
     return {"reading": {"ap": reading["ap"], "band": reading.get("band"), "rssi": int(reading["rssi"]),
                         "measured_at": reading.get("measured_at")},
             "sigma_db": round(s0, 1), "offset_db": None, "skipped": skipped,

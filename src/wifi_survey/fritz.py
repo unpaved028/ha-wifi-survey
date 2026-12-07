@@ -12,6 +12,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from .config import app_options, in_ha_app
+from .i18n import tr
 
 ENV_FILE = Path(os.environ.get("FRITZ_ENV", Path.home() / ".config" / "fritz.env"))
 TR064_PORT = 49000
@@ -50,8 +51,8 @@ class FritzBox:
             return cls(opts.get("fritzbox_host") or "fritz.box", opts.get("fritzbox_user") or "", opts["fritzbox_password"])
         if not in_ha_app() and ENV_FILE.exists():
             return cls.from_env()
-        where = "in der Konfiguration der App" if in_ha_app() else f"in {ENV_FILE}"
-        raise RuntimeError(f"Kein Zugang zur FRITZ!Box eingerichtet ({where} eintragen)")
+        where = tr("in der Konfiguration der App") if in_ha_app() else tr("in {file}", file=ENV_FILE)
+        raise RuntimeError(tr("Kein Zugang zur FRITZ!Box eingerichtet ({where} eintragen)", where=where))
 
     @property
     def base(self) -> str:

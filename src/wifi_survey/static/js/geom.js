@@ -250,3 +250,46 @@ export function assignRoomColors(rooms, gap = 50, paletteSize = 6) {
   }
   return colors;
 }
+
+// Beschriftungen von Punkten im Plan ohne Überlappung: Marker zuerst als Hindernisse eintragen
+// (obstacle), dann Beschriftungen nach Wichtigkeit setzen (place). place() probiert rechts, links,
+// oben, unten und dann die Kurzfassung; passt nichts, bleibt der Punkt ohne Beschriftung.
+// Alle Maße in Planpixeln; px() rechnet Bildschirmpixel in Planpixel um (Zoom). view: sichtbarer
+// Ausschnitt (Viewport.visibleBox), Beschriftungen ragen nicht über den Rand.
+export function labelLayout(px, view = null) {
+  const boxes = [];
+  const inView = (b) => !view || (b.x0 >= view.x0 && b.x1 <= view.x1 && b.y0 >= view.y0 && b.y1 <= view.y1);
+  const free = (b) => inView(b) && !boxes.some((o) => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0);
+  const textW = (text, fs) => text.length * fs * 0.6;
+  return {
+    obstacle(pos, r) {
+      boxes.push({ x0: pos[0] - r, y0: pos[1] - r, x1: pos[0] + r, y1: pos[1] + r });
+    },
+    /** Fertig gesetzter Text (Anker links, Grundlinie y) als Hindernis. */
+    text(x, y, text, fs) {
+      boxes.push({ x0: x, y0: y - fs * 0.85, x1: x + textW(text, fs), y1: y + fs * 0.25 });
+    },
+    /** Liefert {x, y, anchor, text} relativ zum Punkt oder null. force: immer setzen (Auswahl). */
+    place(pos, texts, fs, gap, force = false) {
+      const h = fs * 1.1;
+      for (const text of texts.filter(Boolean)) {
+        const w = textW(text, fs);
+        const cands = [
+          [gap, h * 0.35, 'start', pos[0] + gap, pos[1] - h * 0.55],
+          [-gap, h * 0.35, 'end', pos[0] - gap - w, pos[1] - h * 0.55],
+          [0, -gap - h * 0.2, 'middle', pos[0] - w / 2, pos[1] - gap - h],
+          [0, gap + h * 0.8, 'middle', pos[0] - w / 2, pos[1] + gap],
+        ];
+        for (const [dx, dy, anchor, bx, by] of cands) {
+          const b = { x0: bx, y0: by, x1: bx + w, y1: by + h };
+          if (force || free(b)) {
+            boxes.push(b);
+            return { x: dx, y: dy, anchor, text };
+          }
+        }
+      }
+      return null;
+    },
+    px,
+  };
+}

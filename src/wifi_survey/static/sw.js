@@ -1,8 +1,8 @@
 // Service Worker: App-Gerüst offline vorhalten, immer zuerst das Netz fragen (keine veralteten Stände).
 // Pfade relativ zum Geltungsbereich: die Oberfläche läuft auch unter einem Unterpfad (Ingress von Home Assistant).
-const CACHE = 'wifi-survey-v11';
+const CACHE = 'wifi-survey-v14';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/api.js', 'js/geom.js', 'js/viewport.js',
-  'js/plans.js', 'js/floor.js', 'js/align.js', 'js/evaluate.js', 'js/survey.js', 'js/locate.js', 'js/start.js',
+  'js/plans.js', 'js/floor.js', 'js/align.js', 'js/evaluate.js', 'js/survey.js', 'js/locate.js', 'js/start.js', 'js/i18n.js', 'i18n/en.json',
   'manifest.webmanifest',
   'icons/icon-192.png'];
 

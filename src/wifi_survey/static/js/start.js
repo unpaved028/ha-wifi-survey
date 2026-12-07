@@ -2,7 +2,7 @@
 // (GET api/progress). Der nächste offene Schritt ist hervorgehoben und führt direkt an die richtige Stelle.
 
 import { api } from './api.js';
-import { section, div, button } from './plans.js';
+import { section, div, button, friendlyError } from './plans.js';
 
 const TEXTS = {
   title: 'In wenigen Schritten zur WLAN-Karte',
@@ -34,7 +34,7 @@ export class StartView {
     try {
       this.res = await api.progress();
     } catch (e) {
-      div(this.page, 'callout', e.message);
+      div(this.page, 'callout', friendlyError(e));
       return;
     }
     this.render();
@@ -64,6 +64,7 @@ export class StartView {
     for (const st of this.res.steps) {
       const li = document.createElement('li');
       li.className = `step ${st.status}${st === next ? ' next' : ''}`;
+      if (st === next) li.setAttribute('aria-current', 'step');
       li.dataset.step = st.id;
       list.appendChild(li);
       div(li, 'step-mark', st.status === 'done' ? '✓' : '');
@@ -92,7 +93,7 @@ export class StartView {
           await ctx.refreshProject();
           ctx.navigate('#/start');
         } catch (e) {
-          ctx.toast(e.message, 'error');
+          ctx.toast(friendlyError(e), 'error');
         }
       });
     } else if (empty) {
@@ -113,7 +114,7 @@ export class StartView {
           ctx.navigate('#/auswertung');
         } catch (e) {
           b.disabled = false;
-          ctx.toast(e.message, 'error');
+          ctx.toast(friendlyError(e), 'error');
         }
       });
     }

@@ -7,6 +7,7 @@
 //   #/messen/<id>       Rundgang mit dem Handy (Android-App)
 
 import { api } from './api.js';
+import { LANGS, langPref, setLangPref, t } from './i18n.js';
 import { PlansView } from './plans.js';
 import { FloorView } from './floor.js';
 import { AlignView } from './align.js';
@@ -18,8 +19,17 @@ import { StartView } from './start.js';
 const $ = (sel) => document.querySelector(sel);
 
 const TEXTS = {
-  closeHint: 'Tippen zum Schließen',
+  closeHint: t('Tippen zum Schließen'),
+  showHint: t('Hinweis zeigen'),
+  theme: t('Darstellung'),
+  language: t('Sprache'),
+  auto: t('Automatisch'),
 };
+
+const HINTS_KEY = 'ws-hints-closed';   // weggeklickte Hinweistexte (localStorage)
+function closedHints() {
+  try { return new Set(JSON.parse(localStorage.getItem(HINTS_KEY) || '[]')); } catch { return new Set(); }
+}
 
 const ctx = {
   svg: $('#canvas'),
@@ -47,26 +57,35 @@ const ctx = {
     node.className = `toast ${kind}`;
     node.textContent = msg;
     node.title = TEXTS.closeHint;
+    node.setAttribute('aria-label', `${msg} (${TEXTS.closeHint})`);
     const timer = setTimeout(() => node.remove(), kind === 'error' ? 7000 : 3500);
     node.addEventListener('click', () => { clearTimeout(timer); node.remove(); });
     $('#toasts').appendChild(node);
   },
 
   hint(text) {
+    ctx.hintText = text || '';
     if (!text) {
       ctx.hintEl.hidden = true;
+      $('#hint-show').hidden = true;
       return;
     }
-    // Einmal weggeklickte Hinweise bleiben in dieser Sitzung verborgen
-    ctx.hintEl.hidden = sessionStorage.getItem('ws-hints-off') === '1';
+    // Weggeklickte Hinweise bleiben verborgen, aber nur dieser eine Text: andere Ansichten zeigen ihren
+    // Hinweis weiter. „Hinweis zeigen“ in der Statusleiste holt ihn zurück.
+    const closed = closedHints().has(text);
+    ctx.hintEl.hidden = closed;
+    $('#hint-show').hidden = !closed;
     ctx.hintEl.textContent = text;
     ctx.hintEl.title = TEXTS.closeHint;
+    ctx.hintEl.tabIndex = 0;
+    ctx.hintEl.setAttribute('role', 'button');
+    ctx.hintEl.setAttribute('aria-label', `${text} (${TEXTS.closeHint})`);
   },
 
   setSaveState(state, text) {
     const n = $('#savestate');
     n.className = `savestate ${state}`;
-    n.textContent = text || { saved: 'Gespeichert', dirty: '● Ungespeichert', saving: 'Speichere …', error: 'Fehler beim Speichern' }[state] || '';
+    n.textContent = text || { saved: t('Gespeichert'), dirty: t('● Ungespeichert'), saving: t('Speichere …'), error: t('Fehler beim Speichern') }[state] || '';
   },
 
   status(pos, zoom, info) {
@@ -100,10 +119,10 @@ const THEME_ICONS = {
 };
 
 const THEME_OPTIONS = [
-  ['auto', 'Automatisch'],
-  ['light', 'Hell'],
-  ['dark', 'Dunkel'],
-  ['classic', 'Classic'],
+  ['auto', TEXTS.auto],
+  ['light', t('Hell')],
+  ['dark', t('Dunkel')],
+  ['classic', t('Classic')],
 ];
 
 function detectAutoTheme() {
@@ -133,11 +152,12 @@ function applyTheme() {
   const btn = $('#theme-btn');
   const menu = $('#theme-menu');
   if (!btn || !menu) return;
-  const label = THEME_OPTIONS.find(([k]) => k === pref)?.[1] || 'Automatisch';
+  const label = THEME_OPTIONS.find(([k]) => k === pref)?.[1] || TEXTS.auto;
+  const langLabel = langPref() === 'auto' ? TEXTS.auto : LANGS[langPref()];
   btn.innerHTML = `${THEME_ICONS[pref] || THEME_ICONS.auto}${THEME_ICONS.chevron}`;
-  btn.title = `Darstellung: ${label}`;
-  btn.setAttribute('aria-label', `Darstellung: ${label}`);
-  for (const item of menu.querySelectorAll('.theme-item')) {
+  btn.title = `${TEXTS.theme}: ${label} · ${TEXTS.language}: ${langLabel}`;
+  btn.setAttribute('aria-label', btn.title);
+  for (const item of menu.querySelectorAll('.theme-item[data-theme]')) {
     const active = item.dataset.theme === pref;
     item.classList.toggle('active', active);
     item.setAttribute('aria-checked', String(active));
@@ -161,6 +181,26 @@ function initThemePicker() {
       btn.setAttribute('aria-expanded', 'false');
       ctx.setTheme(key);
     });
+    menu.appendChild(item);
+  }
+  // Sprache: „automatisch“ (Home Assistant, Browser) oder fest; Wechsel lädt die Oberfläche neu
+  const head = document.createElement('div');
+  head.className = 'theme-menu-head';
+  head.textContent = TEXTS.language;
+  menu.appendChild(head);
+  for (const [key, label] of [['auto', TEXTS.auto], ...Object.entries(LANGS)]) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'theme-item lang-item';
+    item.role = 'menuitemradio';
+    item.dataset.lang = key;
+    item.lang = key === 'auto' ? '' : key;
+    const active = langPref() === key;
+    item.classList.toggle('active', active);
+    item.setAttribute('aria-checked', String(active));
+    item.innerHTML = '<span></span>';
+    item.firstChild.textContent = label;
+    item.addEventListener('click', () => { if (langPref() !== key) setLangPref(key); });
     menu.appendChild(item);
   }
   const close = () => {
@@ -206,7 +246,10 @@ function renderTabs() {
     a.href = href;
     a.textContent = label;
     if (title) a.title = title;
-    if (current === href || (href !== '#/plaene' && href !== '#/start' && current.startsWith(href))) a.classList.add('active');
+    if (current === href || (href !== '#/plaene' && href !== '#/start' && current.startsWith(href))) {
+      a.classList.add('active');
+      a.setAttribute('aria-current', 'page');
+    }
     tabs.appendChild(a);
   };
   add('#/start', 'Start', 'Geführter Ablauf und Stand des Projekts');
@@ -278,9 +321,27 @@ async function doRoute() {
 }
 
 window.addEventListener('hashchange', route);
-ctx.hintEl.addEventListener('click', () => {
+const hideHint = () => {
   ctx.hintEl.hidden = true;
-  sessionStorage.setItem('ws-hints-off', '1');
+  const closed = closedHints();
+  closed.add(ctx.hintText);
+  try { localStorage.setItem(HINTS_KEY, JSON.stringify([...closed].slice(-100))); } catch { /* Speicher voll oder gesperrt */ }
+  $('#hint-show').hidden = !ctx.hintText;
+};
+const hintShow = $('#hint-show');
+hintShow.textContent = TEXTS.showHint;
+hintShow.addEventListener('click', () => {
+  const closed = closedHints();
+  closed.delete(ctx.hintText);
+  try { localStorage.setItem(HINTS_KEY, JSON.stringify([...closed])); } catch { /* egal */ }
+  ctx.hint(ctx.hintText);
+});
+ctx.hintEl.addEventListener('click', hideHint);
+ctx.hintEl.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    hideHint();
+  }
 });
 window.addEventListener('beforeunload', (e) => {
   if (ctx.view?.isDirty?.()) {
@@ -295,7 +356,7 @@ async function init() {
     ctx.materials = materials;
     ctx.classes = classes.classes_cm;
   } catch (e) {
-    ctx.toast(`Server nicht erreichbar: ${e.message}`, 'error');
+    ctx.toast(t('Server nicht erreichbar: {error}', { error: e.message }), 'error');
     return;
   }
   ctx.setSaveState('saved', '');

@@ -9,7 +9,7 @@ import shutil
 import threading
 import time
 import zipfile
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import cv2
@@ -38,6 +38,8 @@ from .config import (
     in_ha_app,
     project_dir,
 )
+from .i18n import LangMiddleware, tr
+from .i18n import lang as i18n_lang
 from .models import (
     MATERIALS,
     BssidSet,
@@ -109,6 +111,7 @@ def create_app(store: Store | None = None) -> FastAPI:
     store = store or Store(project_dir())
     data_root = store.root.parent          # neben dem Projekt: messungen/, findbar/
     app = FastAPI(title="wifi-survey", version=__version__, docs_url="/api/docs", openapi_url="/api/openapi.json")
+    app.add_middleware(LangMiddleware)
 
     @app.get("/api/info")
     def info(request: Request) -> dict:
@@ -120,7 +123,7 @@ def create_app(store: Store | None = None) -> FastAPI:
     def project_export() -> FileResponse:
         """Projekt als ZIP: Pläne, Stockwerke mit Wänden, Geräten und Messpunkten, dazu die Messläufe."""
         path = transfer_io.export_zip(store, __version__)
-        return FileResponse(path, media_type="application/zip", filename=f"wifi-survey-{datetime.now():%Y-%m-%d}.zip",
+        return FileResponse(path, media_type="application/zip", filename=f"wifi-survey-{datetime.now(UTC).astimezone():%Y-%m-%d}.zip",
                             background=BackgroundTask(path.unlink, missing_ok=True))
 
     @app.post("/api/project/import")
@@ -129,12 +132,12 @@ def create_app(store: Store | None = None) -> FastAPI:
         try:
             return transfer_io.import_zip(file.file, store)
         except (ValueError, zipfile.BadZipFile) as e:
-            raise HTTPException(400, f"Import fehlgeschlagen: {e}") from e
+            raise HTTPException(400, tr("Import fehlgeschlagen: {error}", error=e)) from e
 
     def get_floor(project: Project, floor_id: str) -> Floor:
         floor = project.floor(floor_id)
         if floor is None:
-            raise HTTPException(404, "Stockwerk nicht gefunden")
+            raise HTTPException(404, tr("Stockwerk nicht gefunden"))
         return floor
 
     def plan_source(plan: Plan) -> Path:
@@ -143,9 +146,9 @@ def create_app(store: Store | None = None) -> FastAPI:
     def render(project: Project, floor: Floor) -> None:
         plan = project.plan(floor.plan_id)
         if plan is None:
-            raise HTTPException(404, "Plan nicht gefunden")
+            raise HTTPException(404, tr("Plan nicht gefunden"))
         if not 0 <= floor.page < len(plan.pages):
-            raise HTTPException(400, "Seite existiert nicht")
+            raise HTTPException(400, tr("Seite existiert nicht"))
         page = plan.pages[floor.page]
         try:
             floor.crop = plan_io.clamp_crop(floor.crop, page)
@@ -168,7 +171,7 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.get("/api/materials", response_model=list[Material])
     def materials() -> list[Material]:
-        return MATERIALS
+        return [m.model_copy(update={"name": tr(m.name)}) for m in MATERIALS]
 
     @app.get("/api/thickness-classes")
     def thickness_classes() -> dict:
@@ -198,7 +201,7 @@ def create_app(store: Store | None = None) -> FastAPI:
                 if size > MAX_UPLOAD_BYTES:
                     fh.close()
                     shutil.rmtree(target_dir, ignore_errors=True)
-                    raise HTTPException(413, "Datei zu groß (höchstens 200 MB)")
+                    raise HTTPException(413, tr("Datei zu groß (höchstens 200 MB)"))
                 fh.write(chunk)
         try:
             pages = plan_io.import_plan(target, target_dir, kind)
@@ -215,16 +218,16 @@ def create_app(store: Store | None = None) -> FastAPI:
         project = store.load()
         plan = project.plan(plan_id)
         if plan is None or not 0 <= index < len(plan.pages):
-            raise HTTPException(404, "Seite nicht gefunden")
+            raise HTTPException(404, tr("Seite nicht gefunden"))
         return FileResponse(plan_io.preview_path(store.plan_dir(plan_id), index), media_type="image/png")
 
     @app.delete("/api/plans/{plan_id}")
     def delete_plan(plan_id: str) -> dict:
         with store.edit() as project:
             if project.plan(plan_id) is None:
-                raise HTTPException(404, "Plan nicht gefunden")
+                raise HTTPException(404, tr("Plan nicht gefunden"))
             if any(f.plan_id == plan_id for f in project.floors):
-                raise HTTPException(409, "Plan wird noch von Stockwerken verwendet")
+                raise HTTPException(409, tr("Plan wird noch von Stockwerken verwendet"))
             project.plans = [p for p in project.plans if p.id != plan_id]
         shutil.rmtree(store.plan_dir(plan_id), ignore_errors=True)
         return {"deleted": plan_id}
@@ -234,7 +237,7 @@ def create_app(store: Store | None = None) -> FastAPI:
     def demo_load() -> dict:
         """Beispielhaus in ein leeres Projekt laden: Plan, Wände, Geräte, Räume, Messpunkte und Messlauf."""
         if store.load().plans or store.load().floors:
-            raise HTTPException(409, "Das Beispielhaus lässt sich nur in ein leeres Projekt laden.")
+            raise HTTPException(409, tr("Das Beispielhaus lässt sich nur in ein leeres Projekt laden."))
         plan_id = new_id("p")
         target_dir = store.plan_dir(plan_id)
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -258,7 +261,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         """Beispiel beenden: Projekt wieder leer, Planbilder und Messlauf des Beispiels weg."""
         project = store.load()
         if not project.demo:
-            raise HTTPException(409, "Das Projekt ist kein Beispielhaus.")
+            raise HTTPException(409, tr("Das Projekt ist kein Beispielhaus."))
         for p in project.plans:
             shutil.rmtree(store.plan_dir(p.id), ignore_errors=True)
         for f in project.floors:
@@ -292,7 +295,7 @@ def create_app(store: Store | None = None) -> FastAPI:
             changes = req.model_dump(exclude_unset=True)
             ref = changes.get("reference_floor")
             if ref is not None and (ref == floor_id or project.floor(ref) is None):
-                raise HTTPException(400, "Ungültiges Bezugsstockwerk")
+                raise HTTPException(400, tr("Ungültiges Bezugsstockwerk"))
             for key in ("name", "level", "transform", "reference_floor", "ceiling_thickness_cm"):
                 if key in changes:
                     setattr(floor, key, getattr(req, key))
@@ -320,7 +323,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         get_floor(store.load(), floor_id)
         path = store.floor_image(floor_id)
         if not path.exists():
-            raise HTTPException(404, "Bild fehlt")
+            raise HTTPException(404, tr("Bild fehlt"))
         return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-cache"})
 
     @app.put("/api/floors/{floor_id}/scale", response_model=Floor)
@@ -346,7 +349,7 @@ def create_app(store: Store | None = None) -> FastAPI:
     def put_walls(floor_id: str, walls: list[Wall]) -> Floor:
         ids = [w.id for w in walls]
         if len(ids) != len(set(ids)):
-            raise HTTPException(400, "Wand-IDs sind nicht eindeutig")
+            raise HTTPException(400, tr("Wand-IDs sind nicht eindeutig"))
         with store.edit() as project:
             floor = get_floor(project, floor_id)
             new_ids = set(ids)
@@ -365,7 +368,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         project = store.load()
         floor = get_floor(project, floor_id)
         if not floor.scale:
-            raise HTTPException(409, "Für die Hausfläche braucht das Stockwerk einen Maßstab.")
+            raise HTTPException(409, tr("Für die Hausfläche braucht das Stockwerk einen Maßstab."))
 
         def area(f: Floor) -> float | None:
             try:
@@ -427,7 +430,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         project = store.load()
         floor = get_floor(project, floor_id)
         if not floor.scale:
-            raise HTTPException(409, "Für Räume braucht das Stockwerk einen Maßstab.")
+            raise HTTPException(409, tr("Für Räume braucht das Stockwerk einen Maßstab."))
         try:
             res = rooms_io.compute(floor, room_areas(project))
         except ValueError as e:
@@ -455,7 +458,7 @@ def create_app(store: Store | None = None) -> FastAPI:
     def put_devices(floor_id: str, devices: list[Placement]) -> Floor:
         keys = [d.key for d in devices]
         if len(keys) != len(set(keys)) or len({d.id for d in devices}) != len(devices):
-            raise HTTPException(400, "Ein Gerät ist doppelt platziert")
+            raise HTTPException(400, tr("Ein Gerät ist doppelt platziert"))
         with store.edit() as project:
             floor = get_floor(project, floor_id)
             # zugeordnete Netze verwaltet die Ansicht „Messen“ (PUT /api/devices/{key}/bssids): nicht überschreiben
@@ -469,7 +472,7 @@ def create_app(store: Store | None = None) -> FastAPI:
                 clash = sorted({d.key for d in other.devices} & set(keys))
                 if clash:
                     label = next(d.label for d in devices if d.key == clash[0])
-                    raise HTTPException(409, f"„{label}“ ist schon im Stockwerk „{other.name}“ platziert")
+                    raise HTTPException(409, tr("„{label}“ ist schon im Stockwerk „{floor}“ platziert", label=label, floor=other.name))
             floor.devices = devices
             floor.updated = now()
         return floor
@@ -483,7 +486,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         project = store.load()
         m = catalog_io.latest_measurement(store.root.parent / "messungen")
         # Projektstand als Prüfsumme: Änderungszeiten haben nur Sekundengenauigkeit
-        key = (hashlib.sha1(project.model_dump_json().encode()).hexdigest(), (m or {}).get("timestamp"))
+        key = (hashlib.sha1(project.model_dump_json().encode()).hexdigest(), (m or {}).get("timestamp"), i18n_lang())
         if eval_state.get("key") != key:
             try:
                 base = evaluate_io.evaluate_building(project, m)
@@ -551,7 +554,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         with sim_lock:
             sc = scene()
             if not sc.aps:
-                raise HTTPException(409, "Es ist noch kein Zugangspunkt platziert.")
+                raise HTTPException(409, tr("Es ist noch kein Zugangspunkt platziert."))
             return sc.recommend(req.movable, req.add)
 
     # --- Gerät suchen (Entscheidung 0009) ---------------------------------------------------
@@ -576,7 +579,7 @@ def create_app(store: Store | None = None) -> FastAPI:
                     st.update(snap=m, source="messlauf" if m else None, error=str(e))
                 st["at"] = time.time()
             if st["snap"] is None:
-                raise HTTPException(409, f"Keine Werte: FRITZ!Box nicht erreichbar ({st['error']}) und noch kein Messlauf.")
+                raise HTTPException(409, tr("Keine Werte: FRITZ!Box nicht erreichbar ({error}) und noch kein Messlauf.", error=st['error']))
             return st
 
     def locate_with(reading: dict, report: dict | None = None) -> tuple[dict, dict, list[Floor], dict]:
@@ -618,7 +621,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         st = locate_snapshot(False, LOCATE_SEARCH_AGE_S)
         dev = next((d for d in locate_io.devices(st["snap"], store.load()) if d["key"] == req.device), None)
         if dev is None:
-            raise HTTPException(404, "Das Gerät ist gerade nicht im WLAN (laut FRITZ!Box).")
+            raise HTTPException(404, tr("Das Gerät ist gerade nicht im WLAN (laut FRITZ!Box)."))
         reading = {"ap": dev["ap"], "band": dev["band"], "rssi": dev["rssi"], "measured_at": st["snap"].get("timestamp")}
         rep = findable_io.load(data_root, findable_io.mac_of(req.device))
         ok, why = findable_io.usable(rep, dev if st["source"] == "live" else None)
@@ -642,11 +645,11 @@ def create_app(store: Store | None = None) -> FastAPI:
             try:
                 who = fritz_io.FritzBox.configured().host_by_ip(ip)
             except (OSError, RuntimeError, KeyError, ValueError, SyntaxError) as e:
-                raise HTTPException(409, f"Ohne FRITZ!Box lässt sich das Handy nicht zuordnen ({e}).") from e
+                raise HTTPException(409, tr("Ohne FRITZ!Box lässt sich das Handy nicht zuordnen ({error}).", error=e)) from e
             hit = hosts[ip] = (time.time(), who)
         if hit[1] is None:
-            raise HTTPException(409, f"Die FRITZ!Box kennt kein Gerät mit der Adresse {ip}. Meldet sich das Handy "
-                                     "direkt (nicht über Home Assistant) und im WLAN des Hauses?")
+            raise HTTPException(409, tr("Die FRITZ!Box kennt kein Gerät mit der Adresse {ip}. Meldet sich das Handy "
+                                        "direkt (nicht über Home Assistant) und im WLAN des Hauses?", ip=ip))
         return {**hit[1], "ip": ip}
 
     def fritz_view(key: str) -> dict | None:
@@ -688,15 +691,15 @@ def create_app(store: Store | None = None) -> FastAPI:
         result, st, floors, _ = locate_with(req.reading.model_dump(), rep)
         floor = get_floor(st["project"], floor_id)
         if not floor.scale:
-            raise HTTPException(409, "Das Stockwerk hat keinen Maßstab.")
+            raise HTTPException(409, tr("Das Stockwerk hat keinen Maßstab."))
         prev = locate_io.last_found(st["project"], req.device)
         if prev and not req.force and locate_io.unchanged(prev[1], req.reading.model_dump()):
             d = locate_io.distance_m(st["base"]["building"], prev[0], prev[1].pos, floor, req.pos)
             if d is None or d > locate_io.MOVED_M:
-                raise HTTPException(409, {"code": "unchanged", "message": (
-                    f"Die FRITZ!Box meldet noch denselben Wert wie beim letzten Fundort ({prev[1].rssi} dBm, "
-                    f"{prev[0].name}). Ruhende Geräte erneuert sie nur alle paar Minuten; wurde das Gerät umgelegt, "
-                    "passt der Wert vermutlich noch zum alten Ort. Trotzdem speichern?")})
+                raise HTTPException(409, {"code": "unchanged", "message": tr(
+                    "Die FRITZ!Box meldet noch denselben Wert wie beim letzten Fundort ({rssi} dBm, "
+                    "{floor}). Ruhende Geräte erneuert sie nur alle paar Minuten; wurde das Gerät umgelegt, "
+                    "passt der Wert vermutlich noch zum alten Ort. Trotzdem speichern?", rssi=prev[1].rssi, floor=prev[0].name)})
         quality = locate_io.assess(result, st["base"]["building"], floors, floor, req.pos)
         point = FoundPoint(id=new_id("fd"), pos=req.pos, device=req.device, label=req.label, ap=req.reading.ap,
                            band=req.reading.band, rssi=req.reading.rssi, measured_at=req.reading.measured_at, **quality)
@@ -719,7 +722,7 @@ def create_app(store: Store | None = None) -> FastAPI:
             floor = get_floor(project, floor_id)
             keep = [p for p in floor.found if p.id != point_id]
             if len(keep) == len(floor.found):
-                raise HTTPException(404, "Fundort nicht gefunden")
+                raise HTTPException(404, tr("Fundort nicht gefunden"))
             floor.found = keep
             floor.survey = [p for p in floor.survey if p.found != point_id]   # Scan vom Fundort gehört dazu
             floor.updated = now()
@@ -752,12 +755,12 @@ def create_app(store: Store | None = None) -> FastAPI:
         """Netze (BSSIDs aus dem Scan des Handys) einem eigenen Zugangspunkt zuordnen. Ein Netz gehört zu genau
         einem Zugangspunkt: Bei anderen wird es entfernt."""
         if not evaluate_io.is_manual(key):
-            raise HTTPException(400, "Netze lassen sich nur eigenen Zugangspunkten zuordnen; die der FRITZ!Box stehen im Messlauf.")
+            raise HTTPException(400, tr("Netze lassen sich nur eigenen Zugangspunkten zuordnen; die der FRITZ!Box stehen im Messlauf."))
         bssids = sorted({b for b in (catalog_io.norm_mac(x) for x in req.bssids) if len(b) == 12 and b != "020000000000"})
         with store.edit() as project:
             target = next((d for f in project.floors for d in f.devices if d.key == key), None)
             if target is None or target.kind != "ap":
-                raise HTTPException(404, "Zugangspunkt nicht gefunden")
+                raise HTTPException(404, tr("Zugangspunkt nicht gefunden"))
             for f in project.floors:
                 for d in f.devices:
                     if d.key != key and d.bssids:
@@ -769,10 +772,10 @@ def create_app(store: Store | None = None) -> FastAPI:
     def add_survey_point(floor_id: str, req: SurveyIn) -> SurveyPoint:
         """Messpunkt aus der Android-App: Signal des verbundenen Zugangspunkts und WLAN-Scan."""
         if store.load().demo:
-            raise HTTPException(409, "Im Beispielhaus misst man nicht. Erst das Beispiel beenden (Ansicht „Start“).")
+            raise HTTPException(409, tr("Im Beispielhaus misst man nicht. Erst das Beispiel beenden (Ansicht „Start“)."))
         point = survey_io.make_point(new_id("s"), req, survey_cells())
         if not point.aps and not point.connected:
-            raise HTTPException(422, "Der Messpunkt enthält keine WLAN-Werte.")
+            raise HTTPException(422, tr("Der Messpunkt enthält keine WLAN-Werte."))
         with store.edit() as project:
             floor = get_floor(project, floor_id)
             floor.survey.append(point)
@@ -785,7 +788,7 @@ def create_app(store: Store | None = None) -> FastAPI:
             floor = get_floor(project, floor_id)
             keep = [p for p in floor.survey if p.id != point_id]
             if len(keep) == len(floor.survey):
-                raise HTTPException(404, "Messpunkt nicht gefunden")
+                raise HTTPException(404, tr("Messpunkt nicht gefunden"))
             floor.survey = keep
             floor.updated = now()
         return {"ok": True}
@@ -797,7 +800,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         if not path.exists() and os.environ.get("WIFI_SURVEY_APK"):
             path = Path(os.environ["WIFI_SURVEY_APK"])      # in der HA-App: Teil des Abbilds
         if not path.exists():
-            raise HTTPException(404, "Die Android-App ist noch nicht gebaut.")
+            raise HTTPException(404, tr("Die Android-App ist noch nicht gebaut."))
         return FileResponse(path, media_type="application/vnd.android.package-archive", filename="wifi-survey.apk",
                             headers={"Cache-Control": "no-cache"})
 
@@ -813,7 +816,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         ev = evaluation_for(floor_id)
         maps = ev["_maps5"] if band == "5" else ev["_maps"]
         if ap not in maps:
-            raise HTTPException(404, "Für diesen Zugangspunkt gibt es keine Karte")
+            raise HTTPException(404, tr("Für diesen Zugangspunkt gibt es keine Karte"))
         return Response(evaluate_io.heatmap_png(maps[ap]), media_type="image/png", headers={"Cache-Control": "no-cache"})
 
     @app.post("/api/measurements")
@@ -822,11 +825,11 @@ def create_app(store: Store | None = None) -> FastAPI:
         from .collect import run, save
 
         if store.load().demo:
-            raise HTTPException(409, "Im Beispielhaus gibt es keinen echten Messlauf. Erst das Beispiel beenden (Ansicht „Start“).")
+            raise HTTPException(409, tr("Im Beispielhaus gibt es keinen echten Messlauf. Erst das Beispiel beenden (Ansicht „Start“)."))
         try:
             result = run(scan=scan)
         except Exception as e:  # Zugangsdaten fehlen, FRITZ!Box nicht erreichbar …
-            raise HTTPException(502, f"Messlauf fehlgeschlagen: {e}") from e
+            raise HTTPException(502, tr("Messlauf fehlgeschlagen: {error}", error=e)) from e
         save(result, store.root.parent / "messungen")
         return {"timestamp": result["timestamp"], "shellys": len(result["shellys"]),
                 "scanned": sum(1 for s in result["shellys"] if s.get("scan")), "clients": len(result["clients"])}
@@ -843,7 +846,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         floor = get_floor(project, floor_id)
         gray = cv2.imread(str(store.floor_image(floor_id)), cv2.IMREAD_GRAYSCALE)
         if gray is None:
-            raise HTTPException(404, "Bild fehlt")
+            raise HTTPException(404, tr("Bild fehlt"))
         result = detect(gray, DetectParams(style=req.style))
         ppm = floor.scale.px_per_m if floor.scale else None
         new_walls = []

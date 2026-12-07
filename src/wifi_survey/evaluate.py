@@ -27,6 +27,7 @@ import cv2
 import numpy as np
 
 from .catalog import norm_mac
+from .i18n import N_, dec, ntr, tr
 from .models import Floor, Project
 from .survey import valid_rssi
 
@@ -502,7 +503,8 @@ def band5_offset(samples5: list[dict], model: dict) -> float:
     return round(off, 1)
 
 
-POSITION_TEXT = {"ok": "in Ordnung", "too_close": "zu nah", "too_far": "zu weit weg"}
+POSITION_TEXT = {"ok": N_("in Ordnung"), "too_close": N_("zu nah"), "too_far": N_("zu weit weg")}
+RATING_TEXT = {"gut": N_("gut"), "ausreichend": N_("ausreichend"), "schwach": N_("schwach"), "kritisch": N_("kritisch")}
 
 
 def mesh_uplinks(m: dict, names: _Names) -> list[dict]:
@@ -538,20 +540,21 @@ def uplink_findings(uplinks: list[dict]) -> list[dict]:
         pos = u["position"]
         if not pos:
             continue
-        vals = ", ".join(f"{b} GHz {u['bands'].get(b, {}).get('down', '?')} dBm".replace(".", ",") for b in sorted(pos))
-        where = "; ".join(f"{b.replace('.', ',')} GHz {POSITION_TEXT.get(v, v)}" for b, v in sorted(pos.items()))
+        vals = ", ".join(f"{dec(b)} GHz {u['bands'].get(b, {}).get('down', '?')} dBm" for b in sorted(pos))
+        where = "; ".join(f"{dec(b)} GHz {tr(POSITION_TEXT[v]) if v in POSITION_TEXT else v}" for b, v in sorted(pos.items()))
         if any(v == "too_far" for v in pos.values()):
-            out.append({"level": "warn", "text": (
-                f"{u['label']}: FRITZ!OS stuft den Platz als zu weit von {u['master_label']} entfernt ein ({where}; "
-                f"Signal am Repeater {vals}). Die Verbindung ist schwach und bremst alle Geräte daran; näher rücken "
-                "oder per LAN anbinden.")})
+            out.append({"level": "warn", "text": tr(
+                "{ap}: FRITZ!OS stuft den Platz als zu weit von {master} entfernt ein ({where}; "
+                "Signal am Repeater {vals}). Die Verbindung ist schwach und bremst alle Geräte daran; näher rücken "
+                "oder per LAN anbinden.", ap=u["label"], master=u["master_label"], where=where, vals=vals)})
         elif all(v == "too_close" for v in pos.values()):
-            out.append({"level": "info", "text": (
-                f"{u['label']}: FRITZ!OS stuft den Platz als zu nah an {u['master_label']} ein ({where}; Signal am "
-                f"Repeater {vals}). Weiter entfernt würde er mehr Fläche versorgen; „Empfehlung berechnen“ in der "
-                "Simulation sucht bessere Plätze.")})
+            out.append({"level": "info", "text": tr(
+                "{ap}: FRITZ!OS stuft den Platz als zu nah an {master} ein ({where}; Signal am "
+                "Repeater {vals}). Weiter entfernt würde er mehr Fläche versorgen; „Empfehlung berechnen“ in der "
+                "Simulation sucht bessere Plätze.", ap=u["label"], master=u["master_label"], where=where, vals=vals)})
         elif any(v != "ok" for v in pos.values()):
-            out.append({"level": "info", "text": f"{u['label']}: Einschätzung von FRITZ!OS zum Platz: {where} (Signal am Repeater {vals})."})
+            out.append({"level": "info", "text": tr("{ap}: Einschätzung von FRITZ!OS zum Platz: {where} (Signal am Repeater {vals}).",
+                                                    ap=u["label"], where=where, vals=vals)})
     return out
 
 
@@ -614,11 +617,11 @@ def evaluate_building(project: Project, m: dict | None) -> dict:
             for key, bands in sp.aps.items():
                 for band in ("2.4", "5"):
                     if bands.get(band) is not None:
-                        label = f"Messpunkt {i}" + (" (Scan am Fundort)" if sp.found else "")
+                        label = tr("Messpunkt {n} (Scan am Fundort)", n=i) if sp.found else tr("Messpunkt {n}", n=i)
                         add(fr, pr, key, bands[band], label, "down", band, survey=True)
         # Fundorte gesuchter Geräte (Sicht der FRITZ!Box bei der Suche)
         for i, fp in enumerate(fr.found, 1):
-            add(fr, b.to_m(fr, [fp.pos]), fp.ap, fp.rssi, f"Fundort {i}: {fp.label or fp.device}", "up", fp.band,
+            add(fr, b.to_m(fr, [fp.pos]), fp.ap, fp.rssi, tr("Fundort {n}: {device}", n=i, device=fp.label or fp.device), "up", fp.band,
                 found=True)
     model = fit_building(samples, list(ap_place))
     model["n_survey"] = sum(1 for s in samples if s.get("survey") and s["used"])
@@ -647,37 +650,37 @@ def evaluate_building(project: Project, m: dict | None) -> dict:
 
     findings = []
     if planning:
-        findings.append({"level": "info", "text": (
-            f"Noch kein Messlauf: Die Karten rechnen mit Startwerten ({PRIOR_P0[0]:.0f} dBm in 1 m je Zugangspunkt, "
-            f"Wände nach Material und Dicke, {PRIOR_C[0]:.0f} dB je Decke). Messpunkte vom Handy (Ansicht „Messen“) "
-            "oder ein Messlauf mit FRITZ!Box eichen das Modell.")})
+        findings.append({"level": "info", "text": tr(
+            "Noch kein Messlauf: Die Karten rechnen mit Startwerten ({p0:.0f} dBm in 1 m je Zugangspunkt, "
+            "Wände nach Material und Dicke, {c:.0f} dB je Decke). Messpunkte vom Handy (Ansicht „Messen“) "
+            "oder ein Messlauf mit FRITZ!Box eichen das Modell.", p0=PRIOR_P0[0], c=PRIOR_C[0])})
     for f in project.floors:
         if not f.scale:
-            findings.append({"level": "info", "text": f"{f.name}: ohne Maßstab, wird nicht ausgewertet."})
+            findings.append({"level": "info", "text": tr("{floor}: ohne Maßstab, wird nicht ausgewertet.", floor=f.name)})
     if len(b.floors) > 1:
         loose = [f.name for f in b.floors if not b.aligned(f)]
         if loose:
-            findings.append({"level": "info", "text": (
-                "Nicht ausgerichtet: " + ", ".join(loose) + ". Dort zählen nur die eigenen Zugangspunkte; "
-                "Signale durch die Decken fehlen. Ansicht „Ausrichten“ öffnen.")})
+            findings.append({"level": "info", "text": tr(
+                "Nicht ausgerichtet: {floors}. Dort zählen nur die eigenen Zugangspunkte; "
+                "Signale durch die Decken fehlen. Ansicht „Ausrichten“ öffnen.", floors=", ".join(loose))})
         if model["n_ceilings"]:
-            findings.append({"level": "info", "text": (
-                f"Decken: Aus {model['n_ceilings']} Messpunkten über Stockwerke hinweg dämpft eine Decke etwa "
-                f"{model['c']:.0f} dB (Startwert {PRIOR_C[0]:.0f} dB für 20 cm Stahlbeton).")})
+            findings.append({"level": "info", "text": tr(
+                "Decken: Aus {n} Messpunkten über Stockwerke hinweg dämpft eine Decke etwa "
+                "{c:.0f} dB (Startwert {c0:.0f} dB für 20 cm Stahlbeton).", n=model["n_ceilings"], c=model["c"], c0=PRIOR_C[0])})
         elif any(b.aligned(f) for f in b.floors):
-            findings.append({"level": "info", "text": (
-                f"Decken: Noch kein Gerät misst einen Zugangspunkt eines anderen Stockwerks; gerechnet wird mit "
-                f"{PRIOR_C[0]:.0f} dB je Decke.")})
+            findings.append({"level": "info", "text": tr(
+                "Decken: Noch kein Gerät misst einen Zugangspunkt eines anderen Stockwerks; gerechnet wird mit "
+                "{c0:.0f} dB je Decke.", c0=PRIOR_C[0])})
     for a in model["aps"]:
         if a["n"] == 0 and model["n"] > 0:
-            findings.append({"level": "info", "text": (
-                f"{a['label']}: kein Gerät misst ihn (ab 1 m Abstand); die Karte rechnet mit dem Startwert "
-                f"{PRIOR_P0[0]:.0f} dBm in 1 m.")})
+            findings.append({"level": "info", "text": tr(
+                "{ap}: kein Gerät misst ihn (ab 1 m Abstand); die Karte rechnet mit dem Startwert "
+                "{p0:.0f} dBm in 1 m.", ap=a["label"], p0=PRIOR_P0[0])})
     if model["k_at_bound"]:
-        findings.append({"level": "info", "text": (
-            f"Wände: Die Messwerte lassen sich kaum durch Wände erklären (Wandfaktor {model['k']:.1f}, an der "
+        findings.append({"level": "info", "text": tr(
+            "Wände: Die Messwerte lassen sich kaum durch Wände erklären (Wandfaktor {k}, an der "
             "Untergrenze). Die Unterschiede zwischen den Geräten (Einbauort, Antenne) sind größer als der Einfluss "
-            "der Wände; die Karte hängt deshalb vor allem vom Abstand ab.")})
+            "der Wände; die Karte hängt deshalb vor allem vom Abstand ab.", k=dec(f"{model['k']:.1f}"))})
     findings += uplink_findings(model["uplinks"])
     missing = {}
     for f in project.floors:
@@ -688,9 +691,11 @@ def evaluate_building(project: Project, m: dict | None) -> dict:
             if e["connected"] and e["connected"]["ap"] not in ap_place:
                 missing.setdefault(e["connected"]["ap_name"], []).append(d.label)
     for name, devs in sorted(missing.items()):
-        findings.append({"level": "info", "text": (
-            f"{name} ist nicht platziert (oder das Stockwerk hat keinen Maßstab), {len(devs)} Gerät(e) hängen daran. "
-            "Ohne Platz fehlt er in den Karten.")})
+        findings.append({"level": "info", "text": ntr(
+            "{ap} ist nicht platziert (oder das Stockwerk hat keinen Maßstab), {n} Gerät hängt daran. "
+            "Ohne Platz fehlt er in den Karten.",
+            "{ap} ist nicht platziert (oder das Stockwerk hat keinen Maßstab), {n} Geräte hängen daran. "
+            "Ohne Platz fehlt er in den Karten.", len(devs), ap=name)})
     return {"building": b, "index": idx, "names": names, "model": model, "findings": findings,
             "measured_at": m.get("timestamp")}
 
@@ -713,7 +718,7 @@ def floor_grid(floor: Floor) -> tuple[float, float, float, np.ndarray, np.ndarra
     pts_all = [p for w in floor.walls for p in (w.a, w.b)] + [d.pos for d in [*floor.devices, *floor.survey, *floor.found]]
     pts_all += [p for pg in floor.outline or [] for p in pg]
     if not pts_all:
-        raise ValueError("Keine Wände und Geräte auf dem Stockwerk.")
+        raise ValueError(tr("Keine Wände und Geräte auf dem Stockwerk."))
     arr = np.array(pts_all, float)
     margin = 1.0 * ppm
     x0, y0 = np.maximum(arr.min(axis=0) - margin, 0)
@@ -732,7 +737,7 @@ def floor_area(floor: Floor) -> dict:
 
 def evaluate_floor(project: Project, floor: Floor, m: dict | None, base: dict | None = None) -> dict:
     if not floor.scale:
-        raise ValueError("Für die Auswertung braucht das Stockwerk einen Maßstab.")
+        raise ValueError(tr("Für die Auswertung braucht das Stockwerk einen Maßstab."))
     base = base or evaluate_building(project, m)
     b: Building = base["building"]
     model = base["model"]
@@ -778,7 +783,7 @@ def evaluate_floor(project: Project, floor: Floor, m: dict | None, base: dict | 
 
     findings = []
     if area["source"] == "hull":
-        findings.append({"level": "info", "text": (
+        findings.append({"level": "info", "text": tr(
             "Hausfläche geschätzt: Die Außenwände sind nicht durchgehend gezeichnet, gezählt wird die Fläche "
             "innerhalb der Wände (gestrichelter Umriss). Im Editor mit dem Werkzeug „Hausfläche“ (Taste H) "
             "prüfen und korrigieren.")})
@@ -786,17 +791,20 @@ def evaluate_floor(project: Project, floor: Floor, m: dict | None, base: dict | 
         c = d["connected"]
         if not c:
             if not is_manual(d["key"]) and base["measured_at"]:
-                findings.append({"level": "info", "text": f"{d['label']}: im letzten Messlauf nicht gefunden."})
+                findings.append({"level": "info", "text": tr("{device}: im letzten Messlauf nicht gefunden.", device=d["label"])})
             continue
         where = f" ({c['ap_floor']})" if c.get("ap_floor") and c["ap_floor"] != floor.name else ""
         if d["sticky"]:
             bst = d["best"]
-            findings.append({"level": "warn", "text": (
-                f"{d['label']}: {c['rssi']} dBm an {c['ap_name']}{where}, {bst['ap_name']} wäre mit {bst['rssi']} dBm "
-                f"um {bst['rssi'] - c['rssi']} dB besser. Shellys wechseln erst unter −80 dBm von selbst.")})
+            findings.append({"level": "warn", "text": tr(
+                "{device}: {rssi} dBm an {ap}{where}, {best} wäre mit {best_rssi} dBm "
+                "um {delta} dB besser. Shellys wechseln erst unter −80 dBm von selbst.",
+                device=d["label"], rssi=c["rssi"], ap=c["ap_name"], where=where, best=bst["ap_name"],
+                best_rssi=bst["rssi"], delta=bst["rssi"] - c["rssi"])})
         elif c["rating"] in ("schwach", "kritisch"):
             findings.append({"level": "warn" if c["rating"] == "schwach" else "error",
-                             "text": f"{d['label']}: nur {c['rssi']} dBm an {c['ap_name']}{where} ({c['rating']})."})
+                             "text": tr("{device}: nur {rssi} dBm an {ap}{where} ({rating}).", device=d["label"],
+                                        rssi=c["rssi"], ap=c["ap_name"], where=where, rating=tr(RATING_TEXT[c["rating"]]))})
     findings += base["findings"]
 
     names = base["names"]
@@ -822,5 +830,5 @@ def heatmap_png(values: np.ndarray) -> bytes:
     rgba = colorize(values)
     ok, buf = cv2.imencode(".png", cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGRA))
     if not ok:
-        raise ValueError("Karte ließ sich nicht erzeugen")
+        raise ValueError(tr("Karte ließ sich nicht erzeugen"))
     return buf.tobytes()

@@ -7,6 +7,13 @@ import { normRect, fmt } from './geom.js';
 const FLOOR_NAMES = ['Kellergeschoss', 'Erdgeschoss', '1. Obergeschoss', '2. Obergeschoss', 'Dachgeschoss', 'Garage'];
 const LEVEL_GUESS = { Kellergeschoss: -1, Erdgeschoss: 0, '1. Obergeschoss': 1, '2. Obergeschoss': 2, Dachgeschoss: 2, Garage: 0 };
 
+const TEXTS = {
+  noPlanHint: 'Noch kein Plan vorhanden. Lade ein PDF oder Grundriss-Bild hoch oder probiere zuerst das Beispielhaus aus.',
+  openDemo: 'Beispielhaus auf Startseite ansehen',
+  errFetch: 'Server nicht erreichbar. Bitte Verbindung prüfen.',
+  errServer: 'Unerwarteter Serverfehler. Bitte Eingaben prüfen oder erneut versuchen.',
+};
+
 export class PlansView {
   constructor(ctx) {
     this.ctx = ctx;
@@ -120,7 +127,12 @@ export class PlansView {
     });
 
     const list = section(p, 'Pläne');
-    if (!ctx.project.plans.length) div(list, 'muted', 'Noch kein Plan vorhanden.');
+    if (!ctx.project.plans.length) {
+      const box = div(list, 'callout');
+      div(box, 'small', TEXTS.noPlanHint);
+      const b = button(box, TEXTS.openDemo, () => ctx.navigate('#/start'));
+      b.style.marginTop = '6px';
+    }
     for (const plan of ctx.project.plans) {
       const card = div(list, `card${this.plan?.id === plan.id ? ' selected' : ''}`);
       div(card, 'title', plan.name);
@@ -136,7 +148,7 @@ export class PlansView {
           if (this.plan?.id === plan.id) this.plan = ctx.project.plans[0] || null;
           this.renderPanel();
           this.renderStage(true);
-        } catch (e) { ctx.toast(e.message, 'error'); }
+        } catch (e) { ctx.toast(friendlyError(e), 'error'); }
       });
       del.classList.add('danger');
       del.disabled = used > 0;
@@ -202,14 +214,16 @@ export class PlansView {
         + `${n(r.measurements_added, 'neuer Messlauf', 'neue Messläufe')}`, 'ok');
       ctx.navigate('#/plaene');
     } catch (e) {
-      ctx.toast(e.message, 'error');
+      ctx.toast(friendlyError(e), 'error');
     }
   }
 
   toolButton(parent, mode, label, key) {
     const b = button(parent, label, () => this.setMode(mode));
     b.insertAdjacentHTML('beforeend', `<span class="key">${key}</span>`);
-    if (this.mode === mode) b.classList.add('active');
+    const active = this.mode === mode;
+    if (active) b.classList.add('active');
+    b.setAttribute('aria-pressed', String(active));
     return b;
   }
 
@@ -244,7 +258,7 @@ export class PlansView {
       this.selectPlan(ctx.project.plans.find((p) => p.id === plan.id));
       this.setMode('crop');
     } catch (e) {
-      ctx.toast(`Hochladen fehlgeschlagen: ${e.message}`, 'error');
+      ctx.toast(`Hochladen fehlgeschlagen: ${friendlyError(e)}`, 'error');
     }
   }
 
@@ -259,7 +273,7 @@ export class PlansView {
       this.renderPanel();
       this.renderStage();
     } catch (e) {
-      ctx.toast(e.message, 'error');
+      ctx.toast(friendlyError(e), 'error');
     }
   }
 
@@ -272,7 +286,7 @@ export class PlansView {
       this.selectedFloor = null;
       this.renderPanel();
       this.renderStage();
-    } catch (e) { ctx.toast(e.message, 'error'); }
+    } catch (e) { ctx.toast(friendlyError(e), 'error'); }
   }
 
   // --- Zeichenfläche ----------------------------------------------------------------------
@@ -410,7 +424,7 @@ export class PlansView {
       this.ctx.toast('Ausschnitt geändert, Wände wurden mitverschoben', 'ok');
     } catch (e) {
       this.ctx.setSaveState('error');
-      this.ctx.toast(e.message, 'error');
+      this.ctx.toast(friendlyError(e), 'error');
     }
     this.renderPanel();
     this.renderCrops();
@@ -467,6 +481,19 @@ export function button(parent, label, onClick) {
   return b;
 }
 
+export function makeInteractive(node, onActivate, role = 'button') {
+  node.tabIndex = 0;
+  if (role) node.setAttribute('role', role);
+  node.addEventListener('keydown', (e) => {
+    if (e.target !== node) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onActivate(e);
+    }
+  });
+  return node;
+}
+
 export function field(parent, label, type = 'text', value = '') {
   const l = document.createElement('label');
   l.textContent = label;
@@ -477,4 +504,14 @@ export function field(parent, label, type = 'text', value = '') {
   l.appendChild(i);
   parent.appendChild(l);
   return i;
+}
+
+export function friendlyError(err) {
+  let msg = String(err?.message ?? err ?? '').trim();
+  if (!msg) return TEXTS.errServer;
+  if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) return TEXTS.errFetch;
+  if (/traceback \(most recent call|\bexception:|<!doctype|<html/i.test(msg)) return TEXTS.errServer;
+  msg = msg.replace(/\s*\((?:in\s+[^)]*(?:[/\\][^)]*)\s+eintragen|enter\s+(?:it\s+)?in\s+[^)]*(?:[/\\][^)]*))\)/gi, '');
+  msg = msg.replace(/(?:[A-Za-z]:\\|\/(?:tmp|var|home|usr|etc|root|opt)\/)[^\s"')]+/g, '…');
+  return msg.replace(/\s{2,}/g, ' ').trim() || TEXTS.errServer;
 }

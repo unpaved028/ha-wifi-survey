@@ -24,4 +24,30 @@ jobs:
           uv sync --frozen
           uv run pytest -q
       - name: Lint
-        run: uvx ruff check src tests
+        run: uvx ruff check src tests scripts
+
+  ui:
+    name: UI walkthrough with the example house
+    runs-on: ubuntu-latest
+    env:
+      WS_UI_CHROMIUM: playwright
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7.0.1
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+      - name: Install the app and Chromium
+        run: |
+          uv sync --frozen
+          uv run playwright install --with-deps chromium
+      - name: Walkthrough
+        run: scripts/ui_test.sh --demo
+      - name: Walkthrough behind Ingress
+        run: WS_UI_SHOTS=/tmp/ws-ui-shots-ingress scripts/ui_test.sh --demo --ingress
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: /tmp/ws-ui-shots*
+          retention-days: 7

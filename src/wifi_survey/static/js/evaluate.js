@@ -3,11 +3,38 @@
 import { api } from './api.js';
 import { el, Viewport, isTyping } from './viewport.js';
 import * as G from './geom.js';
-import { section, div, button } from './plans.js';
+import { section, div, button, makeInteractive, friendlyError } from './plans.js';
 import { slider } from './floor.js';
+import { t, tn } from './i18n.js';
 
 export const RATING_COLOR = { gut: '#1a9850', ausreichend: '#91cf60', schwach: '#fdae61', kritisch: '#d73027' };
+export const RATING_LABEL = { gut: 'gut', ausreichend: 'ausreichend', schwach: 'schwach', kritisch: 'kritisch' };
+// Anteile der Hausfläche als gestapelter Balken: gut, ausreichend, schwach, darunter (Werte kumuliert)
+function coverageBar(parent, c) {
+  const parts = [['gut', c.gut], ['ausreichend', c.ausreichend - c.gut], ['schwach', c.schwach - c.ausreichend], ['kritisch', 100 - c.schwach]];
+  const bar = div(parent, 'cov-bar');
+  bar.setAttribute('role', 'img');
+  bar.setAttribute('aria-label', t('Hausfläche: {gut} % gut, {ok} % mindestens ausreichend, {weak} % mindestens schwach',
+    { gut: c.gut, ok: c.ausreichend, weak: c.schwach }));
+  for (const [k, v] of parts) {
+    if (v <= 0) continue;
+    const seg = div(bar, `cov-seg ${k}`);
+    seg.style.width = `${v}%`;
+    seg.style.background = RATING_COLOR[k];
+    seg.title = `${RATING_LABEL[k]}: ${Math.round(v)} %`;
+  }
+}
 const SIM_KEY = 'ws-sim';   // Simulation bleibt beim Wechsel des Stockwerks erhalten (sessionStorage)
+
+const TEXTS = {
+  simScoreLabel: 'Versorgungswert (Haus)',
+  simBeforeAfter: (before, after, diff) => `${before} → ${after} von 100${diff ? ` (${diff})` : ''}`,
+  openPlans: 'Zu den Plänen',
+  noFloors: 'Noch kein Stockwerk angelegt. Lege zuerst unter „Pläne“ ein Stockwerk an.',
+  openFloor: (name) => `„${name}“ öffnen`,
+  placeApHere: 'Zugangspunkt auf diesem Stockwerk platzieren',
+  noMeasuredDevs: 'Noch keine gemessenen Geräte auf diesem Stockwerk platziert.',
+};
 
 function staggerApLabel(placed, pos, baseTy, dir, px) {
   let ty = baseTy;
@@ -163,31 +190,49 @@ export class EvaluationView {
     devices.replaceChildren();
     if (!this.ev) return;
     const px = (n) => this.vp.px(n);
-    if (!this.simulating()) this.drawAps(links, devices, px);
+    // Beschriftungen nur dort, wo Platz ist: erst alle Marker, dann Texte nach Wichtigkeit
+    const lay = G.labelLayout(px, this.vp.visibleBox());
+    const labels = [];
+    const isWeak = (r) => r === 'schwach' || r === 'kritisch';
+    if (!this.simulating()) this.drawAps(links, devices, px, lay);
     for (const d of this.ev.devices) {
       const c = d.connected;
       const g = el('g', { transform: `translate(${d.pos[0]} ${d.pos[1]})`, 'data-eval': d.key, style: 'cursor:pointer' }, devices);
       if (d.sticky) el('circle', { r: px(13), fill: 'none', stroke: 'var(--warn)', 'stroke-width': 3, 'vector-effect': 'non-scaling-stroke' }, g);
       if (this.selected === d.key) el('circle', { r: px(16), class: 'device-ring' }, g);
-      el('circle', { r: px(8), fill: c ? RATING_COLOR[c.rating] : 'var(--dev-unmeasured)', stroke: 'var(--handle-fill)', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' }, g);
-      if (this.vp.s >= 0.5 || this.selected === d.key) {
-        const t = el('text', { x: px(12), y: px(4), class: 'device-label', 'font-size': px(12) }, g);
-        t.textContent = `${d.label}${c ? ` ${c.rssi}` : ''}`;
+      if (c && isWeak(c.rating)) {
+        el('circle', { r: px(11.5), class: 'eval-weak-ring' }, g);
       }
+      el('circle', { r: px(8), fill: c ? RATING_COLOR[c.rating] : 'var(--dev-unmeasured)', stroke: 'var(--handle-fill)', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' }, g);
+      lay.obstacle(d.pos, px(9));
+      const sel = this.selected === d.key;
+      labels.push({ g, pos: d.pos, fs: px(12), gap: px(11), force: sel, prio: sel ? 0 : c && isWeak(c.rating) ? 1 : 2,
+        texts: [`${d.label}${c ? ` ${c.rssi}` : ''}`, c ? `${c.rssi}` : null] });
     }
     for (const s of this.ev.survey || []) {   // Messpunkte vom Rundgang mit dem Handy (Rauten)
       const g = el('g', { transform: `translate(${s.pos[0]} ${s.pos[1]})` }, devices);
+      if (s.best && isWeak(s.best.rating)) {
+        el('circle', { r: px(11.5), class: 'eval-weak-ring' }, g);
+      }
       el('rect', { x: -px(6), y: -px(6), width: px(12), height: px(12), transform: 'rotate(45)', fill: s.best ? RATING_COLOR[s.best.rating] : 'var(--dev-unmeasured)',
         stroke: 'var(--handle-fill)', 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke' }, g);
-      if (this.vp.s >= 0.7 && s.best) {
-        const t = el('text', { x: px(10), y: px(4), class: 'device-label', 'font-size': px(11) }, g);
-        t.textContent = `M${s.n} ${s.best.rssi}`;
+      lay.obstacle(s.pos, px(7));
+      if (s.best) {
+        labels.push({ g, pos: s.pos, fs: px(11), gap: px(8), prio: isWeak(s.best.rating) ? 1 : 3,
+          texts: [`M${s.n} ${s.best.rssi}`, `${s.best.rssi}`] });
       }
+    }
+    labels.sort((a, b) => a.prio - b.prio);
+    for (const l of labels) {
+      const r = lay.place(l.pos, l.texts, l.fs, l.gap, l.force);
+      if (!r) continue;
+      const t = el('text', { x: r.x, y: r.y, 'text-anchor': r.anchor, class: 'device-label', 'font-size': l.fs }, l.g);
+      t.textContent = r.text;
     }
     if (this.simulating()) this.drawSimAps(devices, px);   // obenauf, damit sie sich ziehen lassen
   }
 
-  drawAps(links, devices, px) {
+  drawAps(links, devices, px, lay = null) {
     const apPos = Object.fromEntries(this.ev.aps.map((a) => [a.key, a.pos]));
     // Zugangspunkte anderer Stockwerke nur, wenn ein Gerät hier daran hängt oder die Karte ihn zeigt
     const wanted = new Set(this.ev.devices.map((d) => d.connected?.ap).filter(Boolean));
@@ -214,6 +259,10 @@ export class EvaluationView {
       const ty = staggerApLabel(placed, a.pos, a.same_floor ? px(4) : a.above ? px(-11) : px(17), a.above ? -1 : 1, px);
       const t = el('text', { x: px(14), y: ty, class: 'device-label', 'font-size': px(13) }, g);
       t.textContent = a.same_floor ? a.label : `${a.label} ${a.above ? '↑' : '↓'} ${a.floor}`;
+      if (lay) {
+        lay.obstacle(a.pos, px(12));
+        lay.text(a.pos[0] + px(14), a.pos[1] + ty, t.textContent, px(13));
+      }
     }
   }
 
@@ -279,26 +328,62 @@ export class EvaluationView {
     p.replaceChildren();
     const floors = ctx.floorsSorted();
     const head = section(p, 'Auswertung');
-    if (!floors.length) { div(head, 'muted', 'Noch keine Stockwerke.'); return; }
+    if (!floors.length) {
+      div(head, 'callout', TEXTS.noFloors);
+      button(head, TEXTS.openPlans, () => ctx.navigate('#/plaene')).className = 'primary';
+      return;
+    }
     const sel = document.createElement('select');
     for (const f of floors) sel.appendChild(new Option(`${f.name}${f.scale ? '' : ' (ohne Maßstab)'}`, f.id, false, f.id === this.floor.id));
     sel.addEventListener('change', () => ctx.navigate(`#/auswertung/${sel.value}`));
     head.appendChild(sel);
 
     if (this.error) {
-      div(section(p, 'Hinweis'), 'callout', this.error.includes('Maßstab')
-        ? `${this.error} Stockwerk öffnen und mit dem Werkzeug „Maßstab“ kalibrieren.` : this.error);
-      if (this.error.includes('Maßstab')) button(p, `${this.floor.name} öffnen`, () => ctx.navigate(`#/stockwerk/${this.floor.id}`));
+      const msg = friendlyError(this.error);
+      const hs = section(p, 'Hinweis');
+      const needsScale = /maßstab|scale/i.test(msg);
+      div(hs, 'callout', needsScale
+        ? `${msg} Stockwerk öffnen und mit dem Werkzeug „Maßstab“ kalibrieren.` : msg);
+      if (needsScale || /wände|walls|geräte|devices/i.test(msg)) {
+        button(hs, TEXTS.openFloor(this.floor.name), () => ctx.navigate(`#/stockwerk/${this.floor.id}`)).className = 'primary';
+      }
       p.scrollTop = scroll;
       return;
     }
     if (!this.ev) return;
     const ev = this.ev;
 
+    // Ergebnis zuerst: auf dem Handy ist der Platz unter der Karte knapp
+    const five = this.shownBand() === '5';
+    const c = five ? ev.coverage5 : ev.coverage;
+    const shares = five ? ev.shares5 : ev.shares;
+    if (c && ev.maps.length && !this.simulating()) {
+      const res = section(p, t('Ergebnis'));
+      div(res, 'small', `Hausfläche ${G.fmt(c.flaeche_m2, 0)} m²${{ hull: ' (geschätzt)', outline: ' (eigener Umriss)' }[ev.area?.source] || ''}, `
+        + `alle Zugangspunkte im Haus, ${five ? '5' : '2,4'} GHz:`);
+      coverageBar(res, c);
+      const kv = document.createElement('dl');
+      kv.className = 'kv';
+      for (const [label, limit] of [['gut', '≥ −60 dBm'], ['ausreichend', '≥ −70 dBm'], ['schwach', '≥ −80 dBm']]) {
+        const dt = document.createElement('dt');
+        dt.textContent = `${label === 'gut' ? 'gut' : `mind. ${label}`} (${limit})`;
+        const dd = document.createElement('dd');
+        dd.textContent = `${c[label]} %`;
+        kv.append(dt, dd);
+      }
+      res.appendChild(kv);
+      if (shares?.length) {
+        div(res, 'small', 'Am stärksten: ' + shares.map((x) => `${x.label}${x.floor !== ev.floor ? ` (${x.floor})` : ''} ${x.share} %`).join(', '));
+      }
+    }
     const map = section(p, 'Karte');
     if (!ev.maps.length) {
-      div(map, 'callout', 'Kein Zugangspunkt erreicht dieses Stockwerk. Router oder Repeater mit dem Werkzeug „Geräte“ (G) platzieren '
+      const box = div(map, 'callout');
+      div(box, '', 'Kein Zugangspunkt erreicht dieses Stockwerk. Router oder Repeater mit dem Werkzeug „Geräte“ (G) platzieren '
         + '(aus dem Messlauf oder als eigenes Gerät) und die Stockwerke ausrichten.');
+      const b = button(box, TEXTS.placeApHere, () => ctx.navigate(`#/stockwerk/${this.floor.id}`));
+      b.className = 'primary';
+      b.style.marginTop = '6px';
     } else {
       if (this.simulating()) {
         div(map, 'small', 'Die Karte zeigt die Simulation: beste Versorgung aller Zugangspunkte.');
@@ -307,7 +392,9 @@ export class EvaluationView {
           const bands = div(map, 'row');
           for (const [b, label] of [['2.4', '2,4 GHz'], ['5', '5 GHz']]) {
             const btn = button(bands, label, () => this.setBand(b));
-            if (this.shownBand() === b) btn.classList.add('active');
+            const active = this.shownBand() === b;
+            if (active) btn.classList.add('active');
+            btn.setAttribute('aria-pressed', String(active));
           }
         }
         const maps = this.bandMaps();
@@ -324,26 +411,40 @@ export class EvaluationView {
         this.layer.heat.querySelector('image')?.setAttribute('opacity', v);
       });
       this.renderLegend(map, ev.legend);
-      const five = this.shownBand() === '5';
-      const c = five ? ev.coverage5 : ev.coverage;
-      const shares = five ? ev.shares5 : ev.shares;
-      if (c && !this.simulating()) {
-        div(map, 'small', `Hausfläche ${G.fmt(c.flaeche_m2, 0)} m²${{ hull: ' (geschätzt)', outline: ' (eigener Umriss)' }[ev.area?.source] || ''}, `
-          + `alle Zugangspunkte im Haus, ${five ? '5' : '2,4'} GHz:`);
-        const kv = document.createElement('dl');
-        kv.className = 'kv';
-        for (const [label, limit] of [['gut', '≥ −60 dBm'], ['ausreichend', '≥ −70 dBm'], ['schwach', '≥ −80 dBm']]) {
-          const dt = document.createElement('dt');
-          dt.textContent = `${label === 'gut' ? 'gut' : `mind. ${label}`} (${limit})`;
-          const dd = document.createElement('dd');
-          dd.textContent = `${c[label]} %`;
-          kv.append(dt, dd);
-        }
-        map.appendChild(kv);
-        if (shares?.length) {
-          div(map, 'small', 'Am stärksten: ' + shares.map((x) => `${x.label}${x.floor !== ev.floor ? ` (${x.floor})` : ''} ${x.share} %`).join(', '));
-        }
-      }
+    }
+
+    this.renderHouse(p);
+
+    const devs = section(p, 'Geräte (gemessen)');
+    const sorted = [...ev.devices].sort((x, y) => (x.connected?.rssi ?? 0) - (y.connected?.rssi ?? 0));
+    if (!sorted.length) div(devs, 'small muted', TEXTS.noMeasuredDevs);
+    const weak = sorted.filter((d) => d.connected && (d.connected.rating === 'schwach' || d.connected.rating === 'kritisch')).length;
+    if (sorted.length) {
+      div(devs, weak ? 'finding warn' : 'small muted', weak
+        ? tn('{n} Gerät mit schwachem Signal (oben in der Liste)', '{n} Geräte mit schwachem Signal (oben in der Liste)', weak)
+        : t('Alle gemessenen Geräte mindestens ausreichend versorgt.'));
+    }
+    for (const d of sorted) {
+      const c = d.connected;
+      const row = div(devs, `ev-device${this.selected === d.key ? ' selected' : ''}`);
+      row.id = `ev-${d.key}`;
+      const top = div(row, 'row');
+      const dot = div(top, `device-dot${c ? ` ${c.rating}` : ''}`);
+      dot.style.background = c ? RATING_COLOR[c.rating] : 'var(--dev-unmeasured)';
+      const t = div(top, 'title', d.label);
+      t.style.flex = '1';
+      div(top, `rssi ${c?.rating || ''}`, c ? `${c.rssi} dBm (${RATING_LABEL[c.rating] || c.rating})` : '–');
+      const sub = c ? `an ${c.ap_name}${c.ap_floor && c.ap_floor !== this.floor.name ? ` (${c.ap_floor})` : ''}${c.band ? `, ${c.band === '5' ? '5' : '2,4'} GHz` : ''}`
+        : 'keine Messwerte im letzten Messlauf';
+      const best = d.best ? ` · bester anderer: ${d.best.ap_name} ${d.best.rssi} dBm` : '';
+      div(row, 'small muted', sub + best);
+      const selectDev = () => {
+        this.selected = d.key;
+        this.vp.centerOn(d.pos, Math.max(this.vp.s, 0.9));
+        this.renderPanel();
+      };
+      row.addEventListener('click', selectDev);
+      makeInteractive(row, selectDev);
     }
 
     const hints = section(p, 'Hinweise');
@@ -362,31 +463,6 @@ export class EvaluationView {
     }
     const mb = button(meas, 'Neu messen', () => this.measure(mb));
     div(meas, 'small muted', 'Fragt FRITZ!Box und alle Shellys ab, inklusive WLAN-Scan. Dauert etwa eine Minute.');
-
-    this.renderHouse(p);
-
-    const devs = section(p, 'Geräte (gemessen)');
-    const sorted = [...ev.devices].sort((x, y) => (x.connected?.rssi ?? 0) - (y.connected?.rssi ?? 0));
-    for (const d of sorted) {
-      const c = d.connected;
-      const row = div(devs, `ev-device${this.selected === d.key ? ' selected' : ''}`);
-      row.id = `ev-${d.key}`;
-      const top = div(row, 'row');
-      const dot = div(top, 'device-dot');
-      dot.style.background = c ? RATING_COLOR[c.rating] : 'var(--dev-unmeasured)';
-      const t = div(top, 'title', d.label);
-      t.style.flex = '1';
-      div(top, `rssi ${c?.rating || ''}`, c ? `${c.rssi} dBm` : '–');
-      const sub = c ? `an ${c.ap_name}${c.ap_floor && c.ap_floor !== this.floor.name ? ` (${c.ap_floor})` : ''}${c.band ? `, ${c.band === '5' ? '5' : '2,4'} GHz` : ''}`
-        : 'keine Messwerte im letzten Messlauf';
-      const best = d.best ? ` · bester anderer: ${d.best.ap_name} ${d.best.rssi} dBm` : '';
-      div(row, 'small muted', sub + best);
-      row.addEventListener('click', () => {
-        this.selected = d.key;
-        this.vp.centerOn(d.pos, Math.max(this.vp.s, 0.9));
-        this.renderPanel();
-      });
-    }
 
     this.renderModel(p, ev.model);
     p.scrollTop = scroll;
@@ -408,7 +484,7 @@ export class EvaluationView {
     try {
       this.simResult = await api.simulate({ floor_id: this.floor.id, moved: this.sim.moved, off: this.sim.off, added: this.sim.added });
     } catch (e) {
-      this.ctx.toast(e.message, 'error');
+      this.ctx.toast(friendlyError(e), 'error');
     }
     this.simBusy = false;
     this.renderStage();
@@ -456,7 +532,13 @@ export class EvaluationView {
     if (this.simBusy) div(s, 'small muted', 'Rechne …');
     const r = this.simResult;
     if (r) {
-      div(s, 'small', `Versorgungswert ${G.fmt(r.score.before, 1)} → ${G.fmt(r.score.after, 1)} von 100`);
+      const sc = div(s, 'sim-score');
+      const dlt = r.score.after - r.score.before;
+      const diff = Math.abs(dlt) >= 0.05 ? `${dlt > 0 ? '+' : '−'}${G.fmt(Math.abs(dlt), 1)}` : '';
+      div(sc, '', TEXTS.simScoreLabel);
+      const val = document.createElement('strong');
+      val.textContent = TEXTS.simBeforeAfter(G.fmt(r.score.before, 1), G.fmt(r.score.after, 1), diff);
+      sc.appendChild(val);
       const tbl = document.createElement('table');
       tbl.className = 'mini tight';
       tbl.innerHTML = '<tr><th>Stockwerk</th><th class="num">gut</th><th class="num">mind. ausr.</th></tr>';
@@ -501,7 +583,7 @@ export class EvaluationView {
       }
     }
     for (const a of this.ev.model.aps) {
-      const row = div(s, 'row');
+      const row = div(s, 'sim-ap-row');
       const name = div(row, 'small', a.label);
       name.style.flex = '1';
       const off = this.sim.off.includes(a.key);
@@ -515,7 +597,7 @@ export class EvaluationView {
       });
     }
     for (const n of this.sim.added) {
-      const row = div(s, 'row');
+      const row = div(s, 'sim-ap-row');
       const name = div(row, 'small', n.label);
       name.style.flex = '1';
       const fl = this.ctx.floorsSorted().find((f) => f.id === n.floor_id);
@@ -540,8 +622,7 @@ export class EvaluationView {
     const movable = new Set(this.movableKeys());
     for (const a of this.ev.model.aps) {
       const lab = document.createElement('label');
-      lab.className = 'small';
-      lab.style.display = 'block';
+      lab.className = 'check-row';
       const cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.checked = movable.has(a.key);
@@ -552,7 +633,9 @@ export class EvaluationView {
         this.saveSim();
       });
       const note = a.role === 'master' ? ' (hängt am Internetanschluss)' : a.uplink === 'LAN' ? ' (per LAN: braucht am neuen Platz eine Netzwerkdose)' : '';
-      lab.append(cb, ` ${a.label}${note}`);
+      const txt = document.createElement('span');
+      txt.textContent = `${a.label}${note}`;
+      lab.append(cb, txt);
       rs.appendChild(lab);
     }
     const addRow = div(rs, 'row');
@@ -582,7 +665,7 @@ export class EvaluationView {
         : 'Keine deutlich bessere Aufstellung gefunden.', 'ok');
       await this.runSim();
     } catch (e) {
-      this.ctx.toast(e.message, 'error');
+      this.ctx.toast(friendlyError(e), 'error');
       btn.disabled = false;
       btn.textContent = 'Empfehlung berechnen';
     }
@@ -626,7 +709,10 @@ export class EvaluationView {
           tr.appendChild(td);
         }
       }
-      tr.addEventListener('click', () => this.ctx.navigate(`#/auswertung/${f.id}`));
+      const openFloor = () => this.ctx.navigate(`#/auswertung/${f.id}`);
+      if (f.id === this.floor.id) tr.setAttribute('aria-current', 'true');
+      tr.addEventListener('click', openFloor);
+      makeInteractive(tr, openFloor, null);
       tbl.appendChild(tr);
     }
     s.appendChild(tbl);
@@ -746,7 +832,7 @@ export class EvaluationView {
       this.ctx.toast(`Messlauf fertig: ${res.shellys} Shellys, ${res.scanned} mit Scan, ${res.clients} WLAN-Geräte`, 'ok');
       await this.load();
     } catch (e) {
-      this.ctx.toast(e.message, 'error');
+      this.ctx.toast(friendlyError(e), 'error');
       btn.disabled = false;
       btn.textContent = 'Neu messen';
     }
