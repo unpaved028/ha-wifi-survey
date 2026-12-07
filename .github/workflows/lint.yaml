@@ -1,0 +1,39 @@
+# Check the app folder before publishing: app linter (config.yaml against the schema of the Supervisor)
+# and a CHANGELOG entry for the version in config.yaml (the release takes its notes from there).
+name: Lint app
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: App linter
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7.0.1
+      - name: Run the app linter
+        uses: frenck/action-addon-linter@v2.21
+        with:
+          path: "./wifi_survey"
+
+  changelog:
+    name: CHANGELOG entry for the version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7.0.1
+      - name: Version from config.yaml has a section in CHANGELOG.md
+        run: |
+          VERSION=$(yq -r '.version' wifi_survey/config.yaml)
+          echo "Version: ${VERSION}"
+          grep -qxF "## ${VERSION}" wifi_survey/CHANGELOG.md \
+            || { echo "::error file=wifi_survey/CHANGELOG.md::No section '## ${VERSION}'"; exit 1; }
