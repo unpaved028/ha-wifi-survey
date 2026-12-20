@@ -49,7 +49,7 @@ In the view "Pläne" under **Projekt** you can export the project as a ZIP file 
 
 ## Limitations
 
-- The user interface is in German for now; English is on its way.
+- The user interface is in English and German and follows the language of your Home Assistant profile or browser.
 - Full support (measurement runs, device finder) needs a FRITZ!Box. With other routers you can plan and measure with the Android app.
 - The device finder is accurate to about one room: in tests the right room was among the first two in about 8 out of 10 cases.
 
@@ -108,7 +108,7 @@ In der Ansicht „Pläne“ unter **Projekt** lässt sich das Projekt als ZIP-Da
 
 ## Grenzen
 
-- Die Oberfläche ist vorerst deutsch, Englisch folgt.
+- Die Oberfläche gibt es auf Deutsch und Englisch; sie folgt der Sprache des Profils in Home Assistant oder des Browsers.
 - Voll unterstützt (Messlauf, Suche) wird die FRITZ!Box. Mit anderen Routern gehen Planung und Messen mit der Android-App.
 - Die Suche ist etwa auf einen Raum genau: In Tests lag der richtige Raum in etwa 8 von 10 Fällen unter den ersten zwei.
 

@@ -127,9 +127,9 @@ export class EvaluationView {
     this.renderPanel();
   }
 
-  // Band der Karte: 5 GHz nur, wenn es dafür Karten gibt; die Simulation rechnet mit 2,4 GHz
+  // Band der Karte und der Simulation (Paket A1): 5 GHz nur, wenn es dafür Karten gibt
   shownBand() {
-    return this.band === '5' && this.ev?.maps5?.length && !this.simulating() ? '5' : '2.4';
+    return this.band === '5' && this.ev?.maps5?.length ? '5' : '2.4';
   }
 
   bandMaps() {
@@ -145,8 +145,19 @@ export class EvaluationView {
     this.band = band;
     sessionStorage.setItem('ws-band', band);
     this.checkMapKey();
+    if (this.sim.active) { this.runSim(); return; }   // Simulation im neuen Band durchrechnen
     this.renderStage();
     this.renderPanel();
+  }
+
+  bandButtons(parent) {
+    const bands = div(parent, 'row');
+    for (const [b, label] of [['2.4', '2,4 GHz'], ['5', '5 GHz']]) {
+      const btn = button(bands, label, () => this.setBand(b));
+      const active = this.shownBand() === b;
+      if (active) btn.classList.add('active');
+      btn.setAttribute('aria-pressed', String(active));
+    }
   }
 
   fitToGrid() {
@@ -386,17 +397,12 @@ export class EvaluationView {
       b.style.marginTop = '6px';
     } else {
       if (this.simulating()) {
-        div(map, 'small', 'Die Karte zeigt die Simulation: beste Versorgung aller Zugangspunkte.');
+        if (ev.maps5?.length) this.bandButtons(map);
+        div(map, 'small', this.shownBand() === '5'
+          ? 'Die Karte zeigt die Simulation bei 5 GHz: beste Versorgung aller Zugangspunkte mit 5 GHz.'
+          : 'Die Karte zeigt die Simulation: beste Versorgung aller Zugangspunkte.');
       } else {
-        if (ev.maps5?.length) {
-          const bands = div(map, 'row');
-          for (const [b, label] of [['2.4', '2,4 GHz'], ['5', '5 GHz']]) {
-            const btn = button(bands, label, () => this.setBand(b));
-            const active = this.shownBand() === b;
-            if (active) btn.classList.add('active');
-            btn.setAttribute('aria-pressed', String(active));
-          }
-        }
+        if (ev.maps5?.length) this.bandButtons(map);
         const maps = this.bandMaps();
         const ms = document.createElement('select');
         if (maps.includes('best')) ms.appendChild(new Option('Beste Versorgung (alle Zugangspunkte)', 'best', false, this.mapKey === 'best'));
@@ -482,7 +488,7 @@ export class EvaluationView {
     this.simBusy = true;
     this.renderPanel();
     try {
-      this.simResult = await api.simulate({ floor_id: this.floor.id, moved: this.sim.moved, off: this.sim.off, added: this.sim.added });
+      this.simResult = await api.simulate({ floor_id: this.floor.id, moved: this.sim.moved, off: this.sim.off, added: this.sim.added, band: this.shownBand() });
     } catch (e) {
       this.ctx.toast(friendlyError(e), 'error');
     }
@@ -656,7 +662,7 @@ export class EvaluationView {
     btn.disabled = true;
     btn.textContent = 'Rechne … (bis etwa 30 s)';
     try {
-      const rec = await api.recommend({ movable: this.movableKeys(), add: this.sim.add || 0 });
+      const rec = await api.recommend({ movable: this.movableKeys(), add: this.sim.add || 0, band: this.shownBand() });
       Object.assign(this.sim, { active: true, moved: rec.moved, added: rec.added, off: [] });
       this.lastRec = rec;
       this.saveSim();

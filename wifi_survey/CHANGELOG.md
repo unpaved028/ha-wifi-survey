@@ -1,5 +1,8 @@
 # Änderungen
 
+## 1.11.0
+- Simulation and recommendation per band: with 5 GHz selected, moving, switching off or adding access points is calculated with the 5 GHz model, and the recommendation optimises for 5 GHz. Repeaters still need a good 2.4 GHz link to the FRITZ!Box / Simulation und Empfehlung je Band: Bei gewähltem 5 GHz rechnet das Verschieben, Abschalten oder Ergänzen von Zugangspunkten mit dem 5-GHz-Modell, und die Empfehlung optimiert auf 5 GHz. Repeater brauchen weiter eine gute 2,4-GHz-Verbindung zur FRITZ!Box
+
 ## 1.10.0
 - Plan labels: measured values of points and devices are placed where there is room, never on top of each other or cut off at the edge, also on the phone / Beschriftungen im Plan: Messwerte von Punkten und Geräten stehen dort, wo Platz ist, nie übereinander oder abgeschnitten am Rand, auch am Handy
 - Coverage: the result comes first, with a bar for the house area by quality; house overview and devices before simulation and recommendation; number of devices with a weak signal / Auswertung: Das Ergebnis steht oben, mit Balken der Hausfläche nach Güte; Haus und Geräte vor Simulation und Empfehlung; Zahl der Geräte mit schwachem Signal

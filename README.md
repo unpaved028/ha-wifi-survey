@@ -16,7 +16,7 @@ Plan your WiFi with your own floor plans, right inside Home Assistant.
 - **Device finder:** where is the phone? The app lists the most likely rooms. Room names come from your Home Assistant areas.
 - **Measuring:** measurement runs read the FRITZ!Box mesh and Shelly devices; the included Android app records all access points where you stand.
 
-Full support (measurement runs, device finder) needs a FRITZ!Box. With other routers you can plan and measure with the Android app. The user interface is in German for now; English is on its way.
+Full support (measurement runs, device finder) needs a FRITZ!Box. With other routers you can plan and measure with the Android app. The user interface is in English and German and follows the language of your Home Assistant profile or browser.
 
 ## Privacy
 

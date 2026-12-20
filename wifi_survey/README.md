@@ -6,6 +6,6 @@ Plan your WiFi with your own floor plans. Upload a PDF or an image, let the app 
 - Full support for FRITZ!Box mesh networks (measurement runs, device finder) and Shelly devices.
 - No plan at hand? The start page loads an example house to try everything.
 
-The user interface is in German for now; English is on its way.
+The user interface is in English and German and follows the language of your Home Assistant profile or browser.
 
 **Deutsch:** Grundrisse hochladen, Wände erkennen lassen, Router und Repeater setzen. Daraus entstehen Abdeckungskarten für 2,4 und 5 GHz, eine Simulation, Empfehlungen für bessere Plätze und eine Gerätesuche nach Räumen.

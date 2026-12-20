@@ -297,11 +297,13 @@ class SimulationRequest(BaseModel):
     moved: dict[str, SimPlace] = Field(default_factory=dict)
     off: list[str] = Field(default_factory=list)
     added: list[SimAdded] = Field(default_factory=list, max_length=5)
+    band: Literal["2.4", "5"] = "2.4"    # Modell und Zugangspunkte dieses Bands (Paket A1)
 
 
 class RecommendRequest(BaseModel):
     movable: list[str] = Field(default_factory=list)   # Schlüssel der Zugangspunkte, die wandern dürfen
     add: int = Field(default=0, ge=0, le=2)            # so viele zusätzliche Repeater vorschlagen
+    band: Literal["2.4", "5"] = "2.4"                  # auf dieses Band optimieren (Paket A1)
 
 
 

@@ -12,6 +12,8 @@ Grundlage ist das geeichte Modell der Auswertung (Entscheidung 0005); Details in
   Platz auf seinem Stockwerk suchen (Raster 1 m, dann 0,2 m um den besten Punkt), bis sich nichts
   mehr verbessert. Repeater mit WLAN-Anbindung nur dort, wo die FRITZ!Box laut Modell mit
   mindestens −65 dBm ankommt.
+- Band (Paket A1): Simulation und Empfehlung rechnen mit dem Modell des gewählten Bands (2,4 oder 5 GHz)
+  und nur mit Zugangspunkten, die dort senden. Die Anbindung der Repeater (Mesh-Liste) bleibt bei 2,4 GHz.
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ REFINE_M = 0.8          # Feinsuche im Umkreis um den besten groben Punkt
 MIN_GAIN = 0.005        # kleinere Verbesserungen sind kein Grund, ein Gerät umzustellen
 MAX_ROUNDS = 3
 CACHE_SIZE = 300
+BANDS = ("2.4", "5")
 
 
 def utility(rssi) -> np.ndarray:
@@ -49,27 +52,50 @@ class Ap:
     p0: float
     role: str | None = None      # master (FRITZ!Box), slave (Repeater), None (neu)
     uplink: str | None = None    # WLAN, LAN oder None (unbekannt)
+    p0_24: float | None = None   # P0 bei 2,4 GHz für die Anbindung; None: wie p0 (Szene mit 2,4 GHz)
+
+    @property
+    def uplink_p0(self) -> float:
+        return self.p0 if self.p0_24 is None else self.p0_24
+
+
+def band_signals(entry: dict, band: str) -> dict[str, float]:
+    """Messwerte je Zugangspunkt im gewählten Band: 2,4 GHz wie die Eichung, 5 GHz nur verbundene Geräte."""
+    if band == "2.4":
+        return ev._signals(entry)
+    c = entry["connected"]
+    return {c["ap"]: c["rssi"]} if entry["kind"] != "shelly" and c and c["band"] == band else {}
 
 
 class Scene:
     """Auswertungsstand aller Stockwerke, vorbereitet für Simulation und Suche."""
 
-    def __init__(self, base: dict, floor_evals: dict[str, dict]):
+    def __init__(self, base: dict, floor_evals: dict[str, dict], band: str = "2.4"):
+        if band not in BANDS:
+            raise ValueError(band)
+        self.band = band
         b = self.b = base["building"]
         model = base["model"]
-        self.k, self.c = model["k"], model["c"]
+        self.k24, self.c24 = model["k"], model["c"]     # Anbindung der Repeater: immer 2,4 GHz
+        mb = model["band5"] if band == "5" else model
+        self.k, self.c = mb["k"], mb["c"]
+        has = model.get("has5", {}) if band == "5" else {}
         ap_info = base["index"][1]
         self.floors = {f.id: f for f in b.floors if f.id in floor_evals}
         self.aps: dict[str, Ap] = {}
         for f in self.floors.values():
             for d in f.devices:
-                if d.kind == "ap" and d.key in model["p0"]:
+                if d.kind == "ap" and d.key in mb["p0"] and d.key in model["p0"] and has.get(d.key, True):
                     info = ap_info.get(d.key) or {}    # eigene Zugangspunkte: Rolle und Anbindung aus dem Plan
                     self.aps[d.key] = Ap(d.key, d.label, f, tuple(d.pos), tuple(b.to_m(f, [d.pos])[0]),
-                                         model["p0"][d.key], info.get("role") or d.role,
-                                         (info.get("uplink") or {}).get("type") or d.uplink)
-        rep = [a.p0 for a in self.aps.values() if a.role == "slave"]
-        self.new_p0 = float(np.median(rep)) if rep else ev.PRIOR_P0[0]
+                                         mb["p0"][d.key], info.get("role") or d.role,
+                                         (info.get("uplink") or {}).get("type") or d.uplink,
+                                         model["p0"][d.key] if band != "2.4" else None)
+        rep = [a for a in self.aps.values() if a.role == "slave"]
+        offset = model.get("band5_db", 0.0) if band == "5" else 0.0
+        self.new_p0 = float(np.median([a.p0 for a in rep])) if rep else ev.PRIOR_P0[0] + offset
+        self.new_p0_24 = None if band == "2.4" else (
+            float(np.median([a.uplink_p0 for a in rep])) if rep else ev.PRIOR_P0[0])
         self.fl: dict[str, dict] = {}
         for fid, f in self.floors.items():
             e = floor_evals[fid]
@@ -80,13 +106,13 @@ class Scene:
             devs = e["devices"]
             meas: dict[str, np.ndarray] = {}
             for i, d in enumerate(devs):
-                for key, v in ev._signals(d).items():
+                for key, v in band_signals(d, band).items():
                     meas.setdefault(key, np.full(len(devs), np.nan))[i] = v
             self.fl[fid] = {"floor": f, "shape": (rows, cols), "grid_m": g["grid_m"], "inside": g["inside"],
                             "eval_m": g["grid_m"].reshape(rows, cols, 2)[g["inside"] & sub],
                             "inside_m": g["grid_m"][g["inside"].ravel()],
                             "devices": devs, "dev_m": b.to_m(f, [d["pos"] for d in devs]) if devs else np.zeros((0, 2)),
-                            "meas": meas, "before": {}, "maps0": e["_maps"]}
+                            "meas": meas, "before": {}, "maps0": e["_maps5"] if band == "5" else e["_maps"]}
         for a in self.aps.values():   # Modellwerte an den Geräten bei heutiger Aufstellung
             for fl in self.fl.values():
                 if b.linked(a.floor, fl["floor"]) and len(fl["dev_m"]):
@@ -104,7 +130,7 @@ class Scene:
             meas = (u["bands"].get("2.4") or {}).get("down")
             a, master = self.aps.get(u["key"]), self.aps.get(u["master"])
             if meas is not None and a and master and b.linked(master.floor, a.floor):
-                self.uplink_bias[a.key] = meas - float(self._predict(master, [master.pos_m], a.floor, [a.pos_m])[0, 0])
+                self.uplink_bias[a.key] = meas - float(self._predict24(master, [master.pos_m], a.floor, [a.pos_m])[0, 0])
         self.uplink_offset = min(self.uplink_bias.values()) if self.uplink_bias else 0.0
 
     # --- Rechnen ------------------------------------------------------------------------------
@@ -114,6 +140,12 @@ class Scene:
         d3, wall, n = self.b.link_many(a.floor, np.asarray(srcs, float).reshape(-1, 2), f,
                                        np.asarray(pts, float).reshape(-1, 2))
         return ev.predict(a.p0, self.k, self.c, d3, wall, n)
+
+    def _predict24(self, a: Ap, srcs, f: Floor, pts) -> np.ndarray:
+        """Wie _predict, aber bei 2,4 GHz (Anbindung der Repeater an die FRITZ!Box)."""
+        d3, wall, n = self.b.link_many(a.floor, np.asarray(srcs, float).reshape(-1, 2), f,
+                                       np.asarray(pts, float).reshape(-1, 2))
+        return ev.predict(a.uplink_p0, self.k24, self.c24, d3, wall, n)
 
     def _remember(self, key, value):
         if len(self._cache) >= CACHE_SIZE:
@@ -182,7 +214,7 @@ class Scene:
         master = next((x for x in aps if x.role == "master"), None)
         if master is None or master.key == a.key or not self.b.linked(master.floor, a.floor):
             return None
-        sig = float(self._predict(master, [master.pos_m], a.floor, [a.pos_m])[0, 0])
+        sig = float(self._predict24(master, [master.pos_m], a.floor, [a.pos_m])[0, 0])
         here = self.aps.get(a.key)
         if a.key in self.uplink_bias and here and here.floor.id == a.floor.id and here.pos_m == a.pos_m \
                 and self.aps.get(master.key) and self.aps[master.key].pos_m == master.pos_m:
@@ -206,7 +238,7 @@ class Scene:
             if n.floor_id in self.floors:
                 f = self.floors[n.floor_id]
                 out.append(Ap(f"neu:{n.id}", n.label, f, tuple(n.pos), tuple(self.b.to_m(f, [n.pos])[0]),
-                              self.new_p0, None, "WLAN"))
+                              self.new_p0, None, "WLAN", self.new_p0_24))
         return out
 
     def _devices(self, aps: list[Ap]) -> dict:
@@ -266,7 +298,7 @@ class Scene:
             warnings.append(tr("Ohne FRITZ!Box haben die Repeater keine Verbindung ins Internet; "
                                "die Karte zeigt nur die Funkversorgung."))
 
-        out = {"floors": floors, "devices": devices, "weak_devices": weak, "uplinks": uplinks, "warnings": warnings,
+        out = {"band": self.band, "floors": floors, "devices": devices, "weak_devices": weak, "uplinks": uplinks, "warnings": warnings,
                "score": {"before": round(self.score(aps0) * 100, 1), "after": round(self.score(aps1) * 100, 1)}}
         if req.floor_id in self.fl:
             out["floor"] = self._floor_view(req.floor_id, aps1, req)
@@ -315,7 +347,7 @@ class Scene:
         f = self.fl[fid]["floor"]
         if not self.b.linked(master.floor, f):
             return pts[:0]
-        return pts[self._predict(master, [master.pos_m], f, pts)[0] + self.uplink_offset >= UPLINK_MIN_DBM]
+        return pts[self._predict24(master, [master.pos_m], f, pts)[0] + self.uplink_offset >= UPLINK_MIN_DBM]
 
     def _try(self, a: Ap, fid: str, cand: np.ndarray, be: dict, bd: dict):
         """Bewertung von a an jedem Kandidaten (Stockwerk fid); bester Kandidat."""
@@ -376,7 +408,7 @@ class Scene:
         for i in range(add):
             label = "Neuer Repeater" if add == 1 else f"Neuer Repeater {i + 1}"
             tmpl = Ap(f"neu:r{i + 1}", label, next(iter(self.floors.values())), (0.0, 0.0), (0.0, 0.0),
-                      self.new_p0, None, "WLAN")
+                      self.new_p0, None, "WLAN", self.new_p0_24)
             res = self._search(tmpl, list(cfg.values()), list(self.fl))
             if res and res[0] > cur + MIN_GAIN:
                 cur, cfg[tmpl.key] = res[0], res[1]
@@ -384,7 +416,7 @@ class Scene:
         moved = {k: a for k, a in cfg.items() if k in self.aps
                  and (a.floor.id != self.aps[k].floor.id or math.dist(a.pos_m, self.aps[k].pos_m) > 0.05)}
         added = [a for k, a in cfg.items() if k not in self.aps]
-        return {"moved": {k: {"floor_id": a.floor.id, "pos": list(a.pos_px)} for k, a in moved.items()},
+        return {"band": self.band, "moved": {k: {"floor_id": a.floor.id, "pos": list(a.pos_px)} for k, a in moved.items()},
                 "added": [{"id": a.key.split(":", 1)[1], "label": a.label, "floor_id": a.floor.id, "pos": list(a.pos_px)}
                           for a in added],
                 "score": {"before": round(start * 100, 1), "after": round(cur * 100, 1)},

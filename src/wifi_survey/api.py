@@ -528,8 +528,8 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     sim_lock = threading.Lock()
 
-    def scene() -> simulate_io.Scene:
-        """Simulationsgrundlage: Auswertung aller Stockwerke, einmal je Projektstand."""
+    def scene(band: str = "2.4") -> simulate_io.Scene:
+        """Simulationsgrundlage: Auswertung aller Stockwerke, einmal je Projektstand und Band."""
         with eval_lock:
             st = evaluation_state()
         evals = {}
@@ -538,23 +538,25 @@ def create_app(store: Store | None = None) -> FastAPI:
                 evals[f.id] = evaluation_for(f.id)
             except HTTPException:
                 pass   # ohne Maßstab, Wände oder Geräte: nicht Teil der Simulation
-        if st.get("scene") is None:
-            st["scene"] = simulate_io.Scene(st["base"], evals)
-        return st["scene"]
+        scenes = st.setdefault("scenes", {})
+        if band not in scenes:
+            scenes[band] = simulate_io.Scene(st["base"], evals, band)
+        return scenes[band]
 
     @app.post("/api/simulation")
     def simulation(req: SimulationRequest) -> dict:
         """Aufstellung durchrechnen: Abdeckung je Stockwerk vorher/nachher, Geräte, Karte eines Stockwerks."""
         with sim_lock:
-            return scene().simulate(req)
+            return scene(req.band).simulate(req)
 
     @app.post("/api/simulation/recommend")
     def recommend(req: RecommendRequest) -> dict:
         """Bessere Plätze für die gewählten Zugangspunkte (und auf Wunsch neue Repeater) vorschlagen."""
         with sim_lock:
-            sc = scene()
+            sc = scene(req.band)
             if not sc.aps:
-                raise HTTPException(409, tr("Es ist noch kein Zugangspunkt platziert."))
+                raise HTTPException(409, tr("Es ist noch kein Zugangspunkt platziert.") if req.band == "2.4"
+                                    else tr("Kein Zugangspunkt sendet auf 5 GHz."))
             return sc.recommend(req.movable, req.add)
 
     # --- Gerät suchen (Entscheidung 0009) ---------------------------------------------------

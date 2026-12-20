@@ -29,7 +29,7 @@ def box_floor(fid, level, devices, ref=None):
                  devices=devices, transform=Transform(), reference_floor=ref)
 
 
-def scene(mesh_links=None):
+def scene(mesh_links=None, band="2.4", five=False):
     box = Placement(id="b", key=BOX, kind="ap", label="FRITZ!Box", pos=(300, 600))
     rep = Placement(id="r", key=REP, kind="ap", label="Repeater", pos=(400, 600))   # schlecht: neben der Box
     shellys, eg_dev = [], []
@@ -42,7 +42,8 @@ def scene(mesh_links=None):
     m = {"timestamp": "2026-10-30T09:00:00+00:00", "clients": [], "shellys": shellys,
          "access_points": [
              {"name": "fritz.box", "role": "master", "mac": "02:12:37:9C:0F:B4", "uplink": None,
-              "cells": [{"name": "AP:2G:0", "bssid": "02:12:37:9C:0F:B7", "band": "2.4"}]},
+              "cells": [{"name": "AP:2G:0", "bssid": "02:12:37:9C:0F:B7", "band": "2.4"}]
+              + ([{"name": "AP:5G:0", "bssid": "02:12:37:9C:0F:B8", "band": "5"}] if five else [])},
              {"name": "Repeater", "role": "slave", "mac": "02:4D:DF:F4:44:7B", "uplink": {"type": "WLAN"},
               "cells": [{"name": "AP:2G:0", "bssid": "02:4D:DF:F4:44:7D", "band": "2.4"}],
               "uplink_position": {"2.4": "too_close"}}],
@@ -52,7 +53,7 @@ def scene(mesh_links=None):
     p = Project(floors=[eg, og])
     base = ev.evaluate_building(p, m)
     evals = {f.id: ev.evaluate_floor(p, f, m, base) for f in (eg, og)}
-    return sim.Scene(base, evals)
+    return sim.Scene(base, evals, band)
 
 
 def test_simulation_moves_switches_off_and_adds():
@@ -139,3 +140,34 @@ def test_manual_access_points_keep_role_and_uplink():
     assert sc.master.key == "manual:aa11" and sc.aps["manual:bb22"].uplink == "WLAN"
     moved = sc.simulate(SimulationRequest(floor_id="eg", moved={"manual:bb22": {"floor_id": "eg", "pos": (1200, 600)}}))
     assert moved["uplinks"][0]["label"] == "Repeater" and moved["uplinks"][0]["basis"] == "model"
+
+
+def test_band5_uses_5ghz_model_and_only_5ghz_access_points():
+    s24, s5 = scene(five=True), scene(band="5", five=True)
+    assert set(s24.aps) == {BOX, REP} and set(s5.aps) == {BOX}       # der Repeater sendet nur auf 2,4 GHz
+    assert s5.band == "5" and s5.aps[BOX].p0 < s24.aps[BOX].p0        # 5 GHz: Abschlag auf P0
+    assert s5.aps[BOX].uplink_p0 == s24.aps[BOX].p0                   # Anbindung bleibt bei 2,4 GHz
+    r24 = s24.simulate(SimulationRequest(floor_id="eg"))
+    r5 = s5.simulate(SimulationRequest(floor_id="eg", band="5"))
+    assert r24["band"] == "2.4" and r5["band"] == "5"
+    assert r5["score"]["before"] < r24["score"]["before"]             # 5 GHz reicht weniger weit
+    eg5 = next(f for f in r5["floors"] if f["id"] == "eg")
+    assert eg5["before"] is not None
+
+
+def test_band5_new_repeater_and_recommendation():
+    s5 = scene(band="5", five=True)
+    new = s5.simulate(SimulationRequest(floor_id="eg", band="5", added=[{"id": "x", "floor_id": "eg", "pos": (1200, 600)}]))
+    assert new["score"]["after"] > new["score"]["before"]
+    added = next(a for a in s5.resolve(SimulationRequest(added=[{"id": "x", "floor_id": "eg", "pos": (1200, 600)}]))
+                 if a.key == "neu:x")
+    assert added.p0 < added.uplink_p0 and added.uplink == "WLAN"      # P0 für 5 GHz, Anbindung mit 2,4 GHz
+    rec = s5.recommend([], add=1)
+    assert rec["band"] == "5" and len(rec["added"]) == 1 and rec["score"]["after"] > rec["score"]["before"]
+
+
+def test_band5_without_5ghz_cells_is_empty_and_unknown_band_fails():
+    assert scene(band="5").aps == {}
+    import pytest
+    with pytest.raises(ValueError):
+        scene(band="6")

@@ -174,5 +174,6 @@
  "entpackt größer als 500 MB": "larger than 500 MB when unpacked",
  "keine Exportdatei von wifi-survey": "not an export file of WiFi Survey",
  "Die Datei stammt aus einer neueren Version; bitte zuerst aktualisieren.": "The file comes from a newer version; please update first.",
- "projekt.json fehlt": "projekt.json is missing"
+ "projekt.json fehlt": "projekt.json is missing",
+ "Kein Zugangspunkt sendet auf 5 GHz.": "No access point transmits on 5 GHz."
 }
