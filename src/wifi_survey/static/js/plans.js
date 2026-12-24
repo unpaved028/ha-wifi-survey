@@ -3,15 +3,18 @@
 import { api } from './api.js';
 import { el, Viewport, isTyping } from './viewport.js';
 import { normRect, fmt } from './geom.js';
+import { t } from './i18n.js';
 
-const FLOOR_NAMES = ['Kellergeschoss', 'Erdgeschoss', '1. Obergeschoss', '2. Obergeschoss', 'Dachgeschoss', 'Garage'];
-const LEVEL_GUESS = { Kellergeschoss: -1, Erdgeschoss: 0, '1. Obergeschoss': 1, '2. Obergeschoss': 2, Dachgeschoss: 2, Garage: 0 };
+const FLOOR_NAMES = [t('Kellergeschoss'), t('Erdgeschoss'), t('1. Obergeschoss'), t('2. Obergeschoss'), t('Dachgeschoss'), t('Garage')];
+const LEVEL_GUESS = {
+  [t('Kellergeschoss')]: -1, [t('Erdgeschoss')]: 0, [t('1. Obergeschoss')]: 1, [t('2. Obergeschoss')]: 2, [t('Dachgeschoss')]: 2, [t('Garage')]: 0,
+};
 
 const TEXTS = {
-  noPlanHint: 'Noch kein Plan vorhanden. Lade ein PDF oder Grundriss-Bild hoch oder probiere zuerst das Beispielhaus aus.',
-  openDemo: 'Beispielhaus auf Startseite ansehen',
-  errFetch: 'Server nicht erreichbar. Bitte Verbindung prüfen.',
-  errServer: 'Unerwarteter Serverfehler. Bitte Eingaben prüfen oder erneut versuchen.',
+  noPlanHint: t('Noch kein Plan vorhanden. Lade ein PDF oder Grundriss-Bild hoch oder probiere zuerst das Beispielhaus aus.'),
+  openDemo: t('Beispielhaus auf Startseite ansehen'),
+  errFetch: t('Server nicht erreichbar. Bitte Verbindung prüfen.'),
+  errServer: t('Unerwarteter Serverfehler. Bitte Eingaben prüfen oder erneut versuchen.'),
 };
 
 export class PlansView {
@@ -63,20 +66,20 @@ export class PlansView {
     if (this.plan) {
       if (this.pending) this.renderPending(p);
 
-      const tools = section(p, 'Werkzeug');
+      const tools = section(p, t('Werkzeug'));
       const tb = div(tools, 'toolbar');
-      this.toolButton(tb, 'select', 'Auswählen', 'V');
-      this.toolButton(tb, 'crop', 'Ausschnitt', 'C');
-      const fitBtn = button(tb, 'Ganze Seite', () => this.vp.fit());
+      this.toolButton(tb, 'select', t('Auswählen'), 'V');
+      this.toolButton(tb, 'crop', t('Ausschnitt'), 'C');
+      const fitBtn = button(tb, t('Ganze Seite'), () => this.vp.fit());
       fitBtn.insertAdjacentHTML('beforeend', '<span class="key">F</span>');
 
       if (this.plan.pages.length > 1) {
-        const pg = section(p, 'Seite');
+        const pg = section(p, t('Seite'));
         const sel = document.createElement('select');
         this.plan.pages.forEach((pg2, i) => {
           const o = document.createElement('option');
           o.value = i;
-          o.textContent = `Seite ${i + 1}`;
+          o.textContent = t('Seite {i}', { i: i + 1 });
           if (i === this.pageIndex) o.selected = true;
           sel.appendChild(o);
         });
@@ -89,32 +92,32 @@ export class PlansView {
         pg.appendChild(sel);
       }
 
-      const floors = section(p, 'Stockwerke auf dieser Seite');
+      const floors = section(p, t('Stockwerke auf dieser Seite'));
       const onPage = this.floorsOnPage();
-      if (!onPage.length) div(floors, 'muted small', 'Werkzeug „Ausschnitt“ wählen und ein Rechteck um ein Stockwerk ziehen.');
+      if (!onPage.length) div(floors, 'muted small', t('Werkzeug „Ausschnitt“ wählen und ein Rechteck um ein Stockwerk ziehen.'));
       for (const f of onPage.sort((a, b) => a.level - b.level)) {
         const card = div(floors, `card${this.selectedFloor === f.id ? ' selected' : ''}`);
         div(card, 'title', f.name);
-        div(card, 'small muted', `Ebene ${f.level} · ${f.walls.length} Wände · ${f.scale ? 'Maßstab gesetzt' : 'ohne Maßstab'}`);
+        div(card, 'small muted', t('Ebene {level} · {walls} Wände · {f}', { level: f.level, walls: f.walls.length, f: f.scale ? t('Maßstab gesetzt') : t('ohne Maßstab') }));
         const row = div(card, 'row');
-        const open = button(row, 'Öffnen', () => ctx.navigate(`#/stockwerk/${f.id}`));
+        const open = button(row, t('Öffnen'), () => ctx.navigate(`#/stockwerk/${f.id}`));
         open.classList.add('primary');
-        button(row, this.selectedFloor === f.id ? 'Fertig' : 'Ausschnitt ändern', () => {
+        button(row, this.selectedFloor === f.id ? t('Fertig') : t('Ausschnitt ändern'), () => {
           this.selectedFloor = this.selectedFloor === f.id ? null : f.id;
           this.setMode('select');
         });
-        const del = button(row, 'Löschen', () => this.deleteFloor(f));
+        const del = button(row, t('Löschen'), () => this.deleteFloor(f));
         del.classList.add('danger');
       }
     }
 
-    const up = section(p, 'Plan hochladen');
-    const zone = div(up, 'dropzone', 'PDF oder Bild hierher ziehen oder');
+    const up = section(p, t('Plan hochladen'));
+    const zone = div(up, 'dropzone', t('PDF oder Bild hierher ziehen oder'));
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp';
     input.hidden = true;
-    const pick = button(zone, 'Datei auswählen', () => input.click());
+    const pick = button(zone, t('Datei auswählen'), () => input.click());
     pick.style.marginTop = '8px';
     zone.appendChild(input);
     input.addEventListener('change', () => input.files[0] && this.upload(input.files[0]));
@@ -126,7 +129,7 @@ export class PlansView {
       if (e.dataTransfer.files[0]) this.upload(e.dataTransfer.files[0]);
     });
 
-    const list = section(p, 'Pläne');
+    const list = section(p, t('Pläne'));
     if (!ctx.project.plans.length) {
       const box = div(list, 'callout');
       div(box, 'small', TEXTS.noPlanHint);
@@ -137,11 +140,11 @@ export class PlansView {
       const card = div(list, `card${this.plan?.id === plan.id ? ' selected' : ''}`);
       div(card, 'title', plan.name);
       const used = ctx.project.floors.filter((f) => f.plan_id === plan.id).length;
-      div(card, 'small muted', `${plan.kind === 'pdf' ? 'PDF' : 'Bild'} · ${plan.pages.length} Seite(n) · ${used} Stockwerk(e)`);
+      div(card, 'small muted', t('{plan} · {pages} Seite(n) · {used} Stockwerk(e)', { plan: plan.kind === 'pdf' ? 'PDF' : t('Bild'), pages: plan.pages.length, used }));
       const row = div(card, 'row');
-      if (this.plan?.id !== plan.id) button(row, 'Anzeigen', () => this.selectPlan(plan));
-      const del = button(row, 'Löschen', async () => {
-        if (!confirm(`Plan „${plan.name}“ löschen?`)) return;
+      if (this.plan?.id !== plan.id) button(row, t('Anzeigen'), () => this.selectPlan(plan));
+      const del = button(row, t('Löschen'), async () => {
+        if (!confirm(t('Plan „{name}“ löschen?', { name: plan.name }))) return;
         try {
           await api.deletePlan(plan.id);
           await ctx.refreshProject();
@@ -152,7 +155,7 @@ export class PlansView {
       });
       del.classList.add('danger');
       del.disabled = used > 0;
-      if (used > 0) del.title = 'Erst die Stockwerke dieses Plans löschen';
+      if (used > 0) del.title = t('Erst die Stockwerke dieses Plans löschen');
     }
 
     this.renderTransfer(p);
@@ -161,57 +164,56 @@ export class PlansView {
 
   renderPending(p) {
     const { ctx } = this;
-    const form = section(p, 'Neues Stockwerk');
+    const form = section(p, t('Neues Stockwerk'));
     const used = new Set(ctx.project.floors.map((f) => f.name));
     const suggestion = FLOOR_NAMES.find((n) => !used.has(n)) || '';
-    const name = field(form, 'Name', 'text', suggestion);
+    const name = field(form, t('Name'), 'text', suggestion);
     name.setAttribute('list', 'floor-names');
     const dl = document.createElement('datalist');
     dl.id = 'floor-names';
     FLOOR_NAMES.forEach((n) => { const o = document.createElement('option'); o.value = n; dl.appendChild(o); });
     form.appendChild(dl);
-    const level = field(form, 'Ebene (−1 Keller, 0 Erdgeschoss, 1 …)', 'number', LEVEL_GUESS[suggestion] ?? 0);
+    const level = field(form, t('Ebene (−1 Keller, 0 Erdgeschoss, 1 …)'), 'number', LEVEL_GUESS[suggestion] ?? 0);
     name.addEventListener('input', () => { if (name.value in LEVEL_GUESS) level.value = LEVEL_GUESS[name.value]; });
-    div(form, 'small muted', `Ausschnitt ${fmt(this.pending.w, 0)} × ${fmt(this.pending.h, 0)} (Seiteneinheiten)`);
+    div(form, 'small muted', t('Ausschnitt {w} × {h} (Seiteneinheiten)', { w: fmt(this.pending.w, 0), h: fmt(this.pending.h, 0) }));
     const row = div(form, 'row');
-    const ok = button(row, 'Stockwerk anlegen', () => this.createFloor(name.value.trim(), Number(level.value)));
+    const ok = button(row, t('Stockwerk anlegen'), () => this.createFloor(name.value.trim(), Number(level.value)));
     ok.classList.add('primary');
-    button(row, 'Abbrechen', () => { this.pending = null; this.renderPanel(); this.renderStage(); });
+    button(row, t('Abbrechen'), () => { this.pending = null; this.renderPanel(); this.renderStage(); });
     if (window.matchMedia?.('(pointer: fine)').matches) setTimeout(() => name.focus(), 0);
   }
 
   // Projekt sichern oder auf einen anderen Server übertragen (z. B. in die Home-Assistant-App)
   renderTransfer(p) {
-    const s = section(p, 'Projekt');
+    const s = section(p, t('Projekt'));
     const row = div(s, 'row');
     const a = document.createElement('a');
     a.href = api.exportUrl();
     a.download = '';
     a.className = 'button-link';
-    a.textContent = 'Exportieren';
-    a.title = 'Pläne, Stockwerke, Wände, Geräte, Messpunkte und Messläufe als ZIP-Datei';
+    a.textContent = t('Exportieren');
+    a.title = t('Pläne, Stockwerke, Wände, Geräte, Messpunkte und Messläufe als ZIP-Datei');
     row.appendChild(a);
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.zip,application/zip';
     input.hidden = true;
     input.addEventListener('change', () => input.files[0] && this.importProject(input.files[0]));
-    button(row, 'Importieren …', () => input.click());
+    button(row, t('Importieren …'), () => input.click());
     s.appendChild(input);
-    div(s, 'small muted', 'Zum Sichern oder Übertragen auf einen anderen Server. Beim Import wird das bisherige Projekt ersetzt und auf dem Server aufbewahrt.');
+    div(s, 'small muted', t('Zum Sichern oder Übertragen auf einen anderen Server. Beim Import wird das bisherige Projekt ersetzt und auf dem Server aufbewahrt.'));
   }
 
   async importProject(file) {
     const { ctx } = this;
     const count = ctx.project.floors.length;
-    if (count && !confirm(`Das aktuelle Projekt (${count} Stockwerke) durch „${file.name}“ ersetzen? Es bleibt auf dem Server als Sicherung erhalten.`)) return;
-    ctx.toast(`Importiere „${file.name}“ …`);
+    if (count && !confirm(t('Das aktuelle Projekt ({count} Stockwerke) durch „{name}“ ersetzen? Es bleibt auf dem Server als Sicherung erhalten.', { count, name: file.name }))) return;
+    ctx.toast(t('Importiere „{name}“ …', { name: file.name }));
     try {
       const r = await api.importProject(file);
       for (const k of ['ws-plan', 'ws-eval-floor', 'ws-sim']) sessionStorage.removeItem(k);   // alte IDs
       const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
-      ctx.toast(`Importiert: ${n(r.plans, 'Plan', 'Pläne')}, ${n(r.floors, 'Stockwerk', 'Stockwerke')}, `
-        + `${n(r.measurements_added, 'neuer Messlauf', 'neue Messläufe')}`, 'ok');
+      ctx.toast(t('Importiert: {plans}, {floors}, {measurements_added}', { plans: n(r.plans, t('Plan'), t('Pläne')), floors: n(r.floors, t('Stockwerk'), t('Stockwerke')), measurements_added: n(r.measurements_added, t('neuer Messlauf'), t('neue Messläufe')) }), 'ok');
       ctx.navigate('#/plaene');
     } catch (e) {
       ctx.toast(friendlyError(e), 'error');
@@ -232,8 +234,8 @@ export class PlansView {
     this.drag = null;
     this.ctx.svg.classList.toggle('tool-crop', mode === 'crop');
     this.ctx.hint(mode === 'crop'
-      ? 'Rechteck um ein Stockwerk ziehen. Mausrad zoomt, Leertaste + Ziehen verschiebt.'
-      : 'Ausschnitt anklicken, um ihn zu verschieben oder an den Ecken zu ändern. Ziehen auf freier Fläche verschiebt die Ansicht.');
+      ? t('Rechteck um ein Stockwerk ziehen. Mausrad zoomt, Leertaste + Ziehen verschiebt.')
+      : t('Ausschnitt anklicken, um ihn zu verschieben oder an den Ecken zu ändern. Ziehen auf freier Fläche verschiebt die Ansicht.'));
     this.renderPanel();
     this.renderStage();
   }
@@ -250,26 +252,26 @@ export class PlansView {
 
   async upload(file) {
     const { ctx } = this;
-    ctx.toast(`Lade „${file.name}“ hoch …`);
+    ctx.toast(t('Lade „{name}“ hoch …', { name: file.name }));
     try {
       const plan = await api.uploadPlan(file);
       await ctx.refreshProject();
-      ctx.toast(`Plan „${plan.name}“ übernommen`, 'ok');
+      ctx.toast(t('Plan „{name}“ übernommen', { name: plan.name }), 'ok');
       this.selectPlan(ctx.project.plans.find((p) => p.id === plan.id));
       this.setMode('crop');
     } catch (e) {
-      ctx.toast(`Hochladen fehlgeschlagen: ${friendlyError(e)}`, 'error');
+      ctx.toast(t('Hochladen fehlgeschlagen: {e}', { e: friendlyError(e) }), 'error');
     }
   }
 
   async createFloor(name, level) {
     const { ctx } = this;
-    if (!name) { ctx.toast('Bitte einen Namen eingeben', 'error'); return; }
+    if (!name) { ctx.toast(t('Bitte einen Namen eingeben'), 'error'); return; }
     try {
       const floor = await api.createFloor({ name, level, plan_id: this.plan.id, page: this.pageIndex, crop: this.pending });
       this.pending = null;
       await ctx.refreshProject();
-      ctx.toast(`„${floor.name}“ angelegt – jetzt öffnen, Maßstab setzen und Wände erkennen lassen`, 'ok');
+      ctx.toast(t('„{name}“ angelegt – jetzt öffnen, Maßstab setzen und Wände erkennen lassen', { name: floor.name }), 'ok');
       this.renderPanel();
       this.renderStage();
     } catch (e) {
@@ -279,7 +281,7 @@ export class PlansView {
 
   async deleteFloor(f) {
     const { ctx } = this;
-    if (!confirm(`Stockwerk „${f.name}“ mit ${f.walls.length} Wänden löschen?`)) return;
+    if (!confirm(t('Stockwerk „{name}“ mit {walls} Wänden löschen?', { name: f.name, walls: f.walls.length }))) return;
     try {
       await api.deleteFloor(f.id);
       await ctx.refreshProject();
@@ -295,7 +297,7 @@ export class PlansView {
     const { image } = this.layer;
     image.replaceChildren();
     if (!this.plan) {
-      this.ctx.hint('Zuerst einen Plan hochladen (PDF oder Bild).');
+      this.ctx.hint(t('Zuerst einen Plan hochladen (PDF oder Bild).'));
       this.renderCrops();
       return;
     }
@@ -312,8 +314,8 @@ export class PlansView {
 
   setModeHintOnly() {
     this.ctx.hint(this.mode === 'crop'
-      ? 'Rechteck um ein Stockwerk ziehen. Mausrad zoomt, Leertaste + Ziehen verschiebt.'
-      : 'Werkzeug „Ausschnitt“ (C) wählen, um ein Stockwerk festzulegen. Ziehen verschiebt die Ansicht, Mausrad zoomt.');
+      ? t('Rechteck um ein Stockwerk ziehen. Mausrad zoomt, Leertaste + Ziehen verschiebt.')
+      : t('Werkzeug „Ausschnitt“ (C) wählen, um ein Stockwerk festzulegen. Ziehen verschiebt die Ansicht, Mausrad zoomt.'));
   }
 
   renderCrops() {
@@ -324,8 +326,8 @@ export class PlansView {
       const c = this.drag?.floorId === f.id ? this.drag.rect : f.crop;
       const selected = this.selectedFloor === f.id;
       el('rect', { x: c.x, y: c.y, width: c.w, height: c.h, class: `crop-rect${selected ? ' selected' : ''}`, 'data-floor': f.id }, g);
-      const t = el('text', { x: c.x + this.vp.px(6), y: c.y + fontSize * 1.2, class: 'crop-label', 'font-size': fontSize }, g);
-      t.textContent = f.name;
+      const tt = el('text', { x: c.x + this.vp.px(6), y: c.y + fontSize * 1.2, class: 'crop-label', 'font-size': fontSize }, g);
+      tt.textContent = f.name;
       if (selected) {
         const hr = this.vp.px(window.matchMedia?.('(pointer: coarse)').matches ? 11 : 7);
         for (const [corner, x, y] of [['nw', c.x, c.y], ['ne', c.x + c.w, c.y], ['sw', c.x, c.y + c.h], ['se', c.x + c.w, c.y + c.h]]) {
@@ -421,7 +423,7 @@ export class PlansView {
       await api.updateFloor(d.floorId, { crop: d.rect });
       await this.ctx.refreshProject();
       this.ctx.setSaveState('saved');
-      this.ctx.toast('Ausschnitt geändert, Wände wurden mitverschoben', 'ok');
+      this.ctx.toast(t('Ausschnitt geändert, Wände wurden mitverschoben'), 'ok');
     } catch (e) {
       this.ctx.setSaveState('error');
       this.ctx.toast(friendlyError(e), 'error');

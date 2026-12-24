@@ -4,26 +4,27 @@
 import { api } from './api.js';
 import { el, Viewport, isTyping } from './viewport.js';
 import * as G from './geom.js';
+import { t } from './i18n.js';
 import { section, div, button, field, friendlyError } from './plans.js';
 import { slider } from './floor.js';
 
 const TEXTS = {
-  needTwoFloors: 'Mindestens zwei Stockwerke anlegen, um sie übereinander auszurichten.',
-  needTwoScales: 'Zum Ausrichten brauchen mindestens zwei Stockwerke einen Maßstab. Stockwerk öffnen, Werkzeug „Maßstab“ wählen und an einer Bemaßung kalibrieren.',
-  openPlans: 'Zu den Plänen',
-  openFloorScale: (name) => `„${name}“ öffnen (Maßstab setzen)`,
+  needTwoFloors: t('Mindestens zwei Stockwerke anlegen, um sie übereinander auszurichten.'),
+  needTwoScales: t('Zum Ausrichten brauchen mindestens zwei Stockwerke einen Maßstab. Stockwerk öffnen, Werkzeug „Maßstab“ wählen und an einer Bemaßung kalibrieren.'),
+  openPlans: t('Zu den Plänen'),
+  openFloorScale: (name) => t('„{name}“ öffnen (Maßstab setzen)', { name }),
 };
 
 const HINTS = {
-  move: 'Ziehen verschiebt das ausgewählte Stockwerk (blau). Drehung über die Felder links. Mausrad zoomt, Leertaste + Ziehen verschiebt die Ansicht.',
-  pairs: 'Punktpaare: erst einen Punkt im blauen Stockwerk anklicken, dann dieselbe Stelle im Bezugsstockwerk (grau). Nach zwei Paaren wird ausgerichtet.',
-  pan: 'Ziehen verschiebt die Ansicht.',
+  move: t('Ziehen verschiebt das ausgewählte Stockwerk (blau). Drehung über die Felder links. Mausrad zoomt, Leertaste + Ziehen verschiebt die Ansicht.'),
+  pairs: t('Punktpaare: erst einen Punkt im blauen Stockwerk anklicken, dann dieselbe Stelle im Bezugsstockwerk (grau). Nach zwei Paaren wird ausgerichtet.'),
+  pan: t('Ziehen verschiebt die Ansicht.'),
 };
 
 const toLocal = (floor, p) => {
   // Welt (m) -> Bildpixel des Stockwerks
-  const t = floor.transform;
-  const q = G.rotate([p[0] - t.dx_m, p[1] - t.dy_m], -t.rot_deg);
+  const tt = floor.transform;
+  const q = G.rotate([p[0] - tt.dx_m, p[1] - tt.dy_m], -tt.rot_deg);
   return [q[0] * floor.scale.px_per_m, q[1] * floor.scale.px_per_m];
 };
 
@@ -56,7 +57,7 @@ export class AlignView {
     window.addEventListener('keydown', this.keyHandler);
     if (floors.length < 2) {
       this.renderPanel();
-      this.ctx.hint('Zum Ausrichten brauchen mindestens zwei Stockwerke einen Maßstab.');
+      this.ctx.hint(t('Zum Ausrichten brauchen mindestens zwei Stockwerke einen Maßstab.'));
       return;
     }
     const saved = sessionStorage.getItem('ws-align-floor');
@@ -104,8 +105,8 @@ export class AlignView {
   // --- Darstellung ------------------------------------------------------------------------
 
   groupTransform(f) {
-    const t = f.transform;
-    return `translate(${t.dx_m} ${t.dy_m}) rotate(${t.rot_deg}) scale(${1 / f.scale.px_per_m})`;
+    const tt = f.transform;
+    return `translate(${tt.dx_m} ${tt.dy_m}) rotate(${tt.rot_deg}) scale(${1 / f.scale.px_per_m})`;
   }
 
   ensureFilters() {
@@ -150,8 +151,8 @@ export class AlignView {
     this.pairs.forEach((p, i) => {
       const w = p.kind === 'cur' ? toWorld(this.cur, p.local) : p.world;
       el('circle', { cx: w[0], cy: w[1], r, class: 'snap-mark', stroke: p.kind === 'cur' ? 'var(--align-cur)' : 'var(--align-ref)' }, g);
-      const t = el('text', { x: w[0] + r * 1.3, y: w[1] - r * 1.3, class: 'scale-label', 'font-size': this.vp.px(13) }, g);
-      t.textContent = `${p.kind === 'cur' ? 'B' : 'G'}${Math.floor(i / 2) + 1}`;
+      const tt = el('text', { x: w[0] + r * 1.3, y: w[1] - r * 1.3, class: 'scale-label', 'font-size': this.vp.px(13) }, g);
+      tt.textContent = `${p.kind === 'cur' ? 'B' : 'G'}${Math.floor(i / 2) + 1}`;
     });
   }
 
@@ -167,7 +168,7 @@ export class AlignView {
     const allFloors = ctx.floorsSorted();
     const floors = allFloors.filter((f) => f.scale);
     if (floors.length < 2) {
-      const s = section(p, 'Ausrichten');
+      const s = section(p, t('Ausrichten'));
       if (allFloors.length < 2) {
         div(s, 'callout', TEXTS.needTwoFloors);
         button(s, TEXTS.openPlans, () => ctx.navigate('#/plaene')).className = 'primary';
@@ -179,7 +180,7 @@ export class AlignView {
       }
       return;
     }
-    const s = section(p, 'Stockwerke');
+    const s = section(p, t('Stockwerke'));
     const sel = (label, value, onChange, exclude) => {
       const l = document.createElement('label');
       l.textContent = label;
@@ -189,7 +190,7 @@ export class AlignView {
       l.appendChild(sl);
       s.appendChild(l);
     };
-    sel('Ausrichten (blau)', this.cur.id, async (id) => {
+    sel(t('Ausrichten (blau)'), this.cur.id, async (id) => {
       await this.flush();
       this.cur = floors.find((f) => f.id === id);
       sessionStorage.setItem('ws-align-floor', id);
@@ -198,7 +199,7 @@ export class AlignView {
       this.renderFloors();
       this.renderPanel();
     });
-    sel('an Bezug (grau)', this.ref.id, (id) => {
+    sel(t('an Bezug (grau)'), this.ref.id, (id) => {
       this.ref = floors.find((f) => f.id === id);
       this.cur.reference_floor = id;
       this.markDirty();
@@ -206,9 +207,9 @@ export class AlignView {
       this.renderPanel();
     }, this.cur.id);
 
-    const tools = section(p, 'Werkzeug');
+    const tools = section(p, t('Werkzeug'));
     const tb = div(tools, 'toolbar');
-    for (const [tool, label] of [['move', 'Verschieben'], ['pairs', 'Punktpaare'], ['pan', 'Ansicht']]) {
+    for (const [tool, label] of [['move', t('Verschieben')], ['pairs', t('Punktpaare')], ['pan', t('Ansicht')]]) {
       const b = button(tb, label, () => this.setTool(tool));
       const active = this.tool === tool;
       if (active) b.classList.add('active');
@@ -216,18 +217,18 @@ export class AlignView {
     }
     if (this.tool === 'pairs') {
       const n = this.pairs.length;
-      const next = ['Punkt 1 im blauen Stockwerk', 'dieselbe Stelle im grauen Stockwerk', 'Punkt 2 im blauen Stockwerk', 'dieselbe Stelle im grauen Stockwerk'][n] || '';
-      div(tools, 'small', next ? `Als Nächstes: ${next}` : '');
-      if (n) button(tools, 'Punktpaare zurücksetzen', () => { this.pairs = []; this.renderMarks(); this.renderPanel(); });
-      div(tools, 'small muted', 'Gute Punkte: Außenecken des Hauses oder Ecken des Treppenhauses, möglichst weit auseinander.');
+      const next = [t('Punkt 1 im blauen Stockwerk'), t('dieselbe Stelle im grauen Stockwerk'), t('Punkt 2 im blauen Stockwerk'), t('dieselbe Stelle im grauen Stockwerk')][n] || '';
+      div(tools, 'small', next ? t('Als Nächstes: {next}', { next }) : '');
+      if (n) button(tools, t('Punktpaare zurücksetzen'), () => { this.pairs = []; this.renderMarks(); this.renderPanel(); });
+      div(tools, 'small muted', t('Gute Punkte: Außenecken des Hauses oder Ecken des Treppenhauses, möglichst weit auseinander.'));
     }
 
-    const t = this.cur.transform;
-    const tf = section(p, 'Lage (blau)');
+    const tt = this.cur.transform;
+    const tf = section(p, t('Lage (blau)'));
     const grid = div(tf, 'grid2');
-    const dx = field(grid, 'Verschiebung x (m)', 'text', G.fmt(t.dx_m, 3));
-    const dy = field(grid, 'Verschiebung y (m)', 'text', G.fmt(t.dy_m, 3));
-    const rot = field(tf, 'Drehung (Grad, um die Bildmitte)', 'text', G.fmt(t.rot_deg, 2));
+    const dx = field(grid, t('Verschiebung x (m)'), 'text', G.fmt(tt.dx_m, 3));
+    const dy = field(grid, t('Verschiebung y (m)'), 'text', G.fmt(tt.dy_m, 3));
+    const rot = field(tf, t('Drehung (Grad, um die Bildmitte)'), 'text', G.fmt(tt.rot_deg, 2));
     for (const inp of [dx, dy, rot]) inp.inputMode = 'decimal';
     const initial = { dx: dx.value, dy: dy.value, rot: rot.value };
     const apply = () => {
@@ -249,18 +250,18 @@ export class AlignView {
         this.afterTransform();
       });
     }
-    button(tf, 'Lage zurücksetzen', () => {
+    button(tf, t('Lage zurücksetzen'), () => {
       this.cur.transform = { dx_m: 0, dy_m: 0, rot_deg: 0 };
       this.afterTransform();
     });
     if (this.lastPairError !== undefined) {
-      div(tf, 'small muted', `Letzte Punktpaar-Ausrichtung: Abstände weichen um ${G.fmt(this.lastPairError * 100, 1)} cm ab (Maßstäbe beider Stockwerke prüfen, wenn das mehr als einige Zentimeter sind).`);
+      div(tf, 'small muted', t('Letzte Punktpaar-Ausrichtung: Abstände weichen um {lastPairError} cm ab (Maßstäbe beider Stockwerke prüfen, wenn das mehr als einige Zentimeter sind).', { lastPairError: G.fmt(this.lastPairError * 100, 1) }));
     }
 
-    const view = section(p, 'Darstellung');
-    slider(view, 'Bezug (grau)', this.opts.refOpacity, (v) => { this.opts.refOpacity = v; this.layer.ref.querySelector('image')?.setAttribute('opacity', v); });
-    slider(view, 'Stockwerk (blau)', this.opts.curOpacity, (v) => { this.opts.curOpacity = v; this.layer.cur.querySelector('image')?.setAttribute('opacity', v); });
-    button(view, 'Ansicht einpassen', () => this.fit());
+    const view = section(p, t('Darstellung'));
+    slider(view, t('Bezug (grau)'), this.opts.refOpacity, (v) => { this.opts.refOpacity = v; this.layer.ref.querySelector('image')?.setAttribute('opacity', v); });
+    slider(view, t('Stockwerk (blau)'), this.opts.curOpacity, (v) => { this.opts.curOpacity = v; this.layer.cur.querySelector('image')?.setAttribute('opacity', v); });
+    button(view, t('Ansicht einpassen'), () => this.fit());
   }
 
   // --- Lage ändern ------------------------------------------------------------------------
@@ -296,7 +297,7 @@ export class AlignView {
     this.lastPairError = Math.abs(G.dist(P[0], P[1]) - G.dist(Q[0], Q[1]));
     this.pairs = [];
     this.afterTransform();
-    this.ctx.toast(`Ausgerichtet: Drehung ${G.fmt(rot, 2)}°, Abweichung ${G.fmt(this.lastPairError * 100, 1)} cm`, 'ok');
+    this.ctx.toast(t('Ausgerichtet: Drehung {rot}°, Abweichung {lastPairError} cm', { rot: G.fmt(rot, 2), lastPairError: G.fmt(this.lastPairError * 100, 1) }), 'ok');
   }
 
   markDirty() {
@@ -316,10 +317,10 @@ export class AlignView {
     this.saving = api.updateFloor(f.id, { transform: f.transform, reference_floor: this.ref.id })
       .then(() => { this.retryDelay = 0; if (!this.dirty) this.ctx.setSaveState('saved'); })
       .catch((e) => {
-        if (!this.retryDelay) this.ctx.toast(`Speichern fehlgeschlagen, neuer Versuch läuft: ${friendlyError(e)}`, 'error');
+        if (!this.retryDelay) this.ctx.toast(t('Speichern fehlgeschlagen, neuer Versuch läuft: {e}', { e: friendlyError(e) }), 'error');
         this.dirty = true;
         this.retryDelay = Math.min(30000, (this.retryDelay || 1500) * 2);
-        this.ctx.setSaveState('error', `Speichern fehlgeschlagen – neuer Versuch in ${Math.round(this.retryDelay / 1000)} s`);
+        this.ctx.setSaveState('error', t('Speichern fehlgeschlagen – neuer Versuch in {retryDelay} s', { retryDelay: Math.round(this.retryDelay / 1000) }));
         clearTimeout(this.saveTimer);
         this.saveTimer = setTimeout(() => this.save(), this.retryDelay);
       })
@@ -379,11 +380,11 @@ export class AlignView {
     else if (e.key === 'f' || e.key === 'F') this.fit();
     else if (e.key.startsWith('Arrow')) {
       const step = e.shiftKey ? 0.1 : 0.01;
-      const t = this.cur.transform;
-      if (e.key === 'ArrowLeft') t.dx_m -= step;
-      if (e.key === 'ArrowRight') t.dx_m += step;
-      if (e.key === 'ArrowUp') t.dy_m -= step;
-      if (e.key === 'ArrowDown') t.dy_m += step;
+      const tt = this.cur.transform;
+      if (e.key === 'ArrowLeft') tt.dx_m -= step;
+      if (e.key === 'ArrowRight') tt.dx_m += step;
+      if (e.key === 'ArrowUp') tt.dy_m -= step;
+      if (e.key === 'ArrowDown') tt.dy_m += step;
       e.preventDefault();
       this.afterTransform();
     }

@@ -1,5 +1,26 @@
 # Änderungen
 
+## 1.16.0
+- New option “Access key”: protects the direct port for the Android app. Browser and Android app ask for it once, the sidebar never needs it. Without a key everything stays as before. The integration needs version 0.2.0 / Neue Option „Zugangsschlüssel“: schützt den direkten Port für die Android-App. Browser und Android-App fragen einmal danach, die Seitenleiste nie. Ohne Schlüssel bleibt alles wie bisher. Die Integration braucht Version 0.2.0
+- Android app 0.4.0: “findable” also works with an access key; please install it again from the view “Measure” / Android-App 0.4.0: „findbar“ funktioniert auch mit Zugangsschlüssel; bitte in der Ansicht „Messen“ neu herunterladen
+
+## 1.15.0
+- New view “Zigbee/Thread”: reads your Zigbee networks (Zigbee2MQTT, ZHA) and Thread networks from Home Assistant and shows on the plan who is connected to whom and how good the route is. With hints on weak devices, bottlenecks and separate Thread networks, a channel plan together with your WiFi, and a suggested place for an additional router. ZHA has not been tested on a real installation yet / Neue Ansicht „Zigbee/Thread“: liest Zigbee-Netze (Zigbee2MQTT, ZHA) und Thread-Netze aus Home Assistant und zeigt auf dem Plan, wer an wem hängt und wie gut der Weg ist. Mit Hinweisen auf schwache Geräte, Engstellen und getrennte Thread-Netze, einem Kanalplan zusammen mit dem WLAN und einem Vorschlag für einen zusätzlichen Router. ZHA ist noch an keiner echten Anlage geprüft
+- The networks are only read when you press the button. For this the app asks Zigbee2MQTT for its network map; it changes no settings / Abgefragt wird nur auf Knopfdruck. Dafür bittet die App Zigbee2MQTT um die Netzkarte; Einstellungen ändert sie nicht
+
+## 1.14.0
+- The whole user interface is now available in English, and the Android app (0.3.0) follows the language of the phone / Die gesamte Oberfläche gibt es jetzt auf Englisch, und die Android-App (0.3.0) folgt der Sprache des Handys
+- Rooms: narrow rooms such as a toilet, storeroom or corridor are recognised as rooms of their own / Räume: Schmale Räume wie WC, Abstellraum oder Gang werden als eigene Räume erkannt
+- Fixed: after switching views quickly, the side panel could show the content of the previous view / Behoben: Nach schnellem Wechsel der Ansicht konnte links noch der Inhalt der vorigen stehen
+
+## 1.13.0
+- 6 GHz: map, coverage, simulation and recommendation for access points that transmit on 6 GHz (from the measurement run, or ticked for your own access points). Estimated from the 5 GHz model until you measure with the phone / 6 GHz: Karte, Abdeckung, Simulation und Empfehlung für Zugangspunkte mit 6 GHz (laut Messlauf oder bei eigenen Zugangspunkten angehakt). Abgeschätzt aus dem 5-GHz-Modell, bis Messpunkte vom Handy vorliegen
+
+## 1.12.0
+- More recommendations: channels that overlap (2.4 GHz outside 1, 6, 11), 40 MHz on 2.4 GHz, wired access points sharing a channel or 80 MHz block, unusually high noise. Repeaters connected by Wi-Fi must share the channel of the router and are not criticised / Mehr Empfehlungen: überlappende Kanäle (2,4 GHz außerhalb 1, 6, 11), 40 MHz auf 2,4 GHz, per LAN angebundene Zugangspunkte auf demselben Kanal oder 80-MHz-Block, ungewöhnlich hohes Rauschen. Per WLAN angebundene Repeater müssen den Kanal des Routers teilen und werden nicht bemängelt
+- Roaming: from three Shellys stuck on a weaker access point, one summary with a suggestion for the roaming threshold. The app does not change anything on the devices / Roaming: Ab drei Shellys an einem schwächeren Zugangspunkt eine Zusammenfassung mit Vorschlag zur Roaming-Schwelle. Die App stellt an den Geräten nichts um
+- Hint per floor when 2.4 GHz covers the floor but 5 GHz does not / Hinweis je Stockwerk, wenn 2,4 GHz reicht, 5 GHz aber nicht
+
 ## 1.11.0
 - Simulation and recommendation per band: with 5 GHz selected, moving, switching off or adding access points is calculated with the 5 GHz model, and the recommendation optimises for 5 GHz. Repeaters still need a good 2.4 GHz link to the FRITZ!Box / Simulation und Empfehlung je Band: Bei gewähltem 5 GHz rechnet das Verschieben, Abschalten oder Ergänzen von Zugangspunkten mit dem 5-GHz-Modell, und die Empfehlung optimiert auf 5 GHz. Repeater brauchen weiter eine gute 2,4-GHz-Verbindung zur FRITZ!Box
 

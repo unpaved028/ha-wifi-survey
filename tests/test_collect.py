@@ -47,3 +47,38 @@ def test_mesh_links_directions_and_bands():
     aps = access_points(m)
     assert [a["name"] for a in aps] == ["fritz.box", "OG-Bad"]
     assert aps[1]["uplink_position"] == {"2.4": "too_close", "5": "ok"} and aps[0]["uplink_position"] == {}
+
+
+def test_access_points_channel_details():
+    m = {"nodes": [
+        {"uid": "ap1", "device_name": "Box", "mesh_role": "master", "device_mac_address": "02:00:00:00:01:01",
+         "node_interfaces": [
+             {"uid": "i1", "name": "AP:2G:0", "type": "WLAN", "ssid": "TestNet", "mac_address": "02:00:00:00:01:02",
+              "current_channel": 6, "current_channel_info": {"channel_width": "20 MHz"},
+              "channel_utilization": 0, "anpi": -104, "node_links": []},
+             {"uid": "i2", "name": "AP:5G:0", "type": "WLAN", "ssid": "TestNet", "mac_address": "02:00:00:00:01:03",
+              "current_channel": 36, "current_channel_info": {"channel_width": "80 MHz"},
+              "channel_utilization": 13, "anpi": 255, "node_links": []},
+         ]},
+        {"uid": "ap2", "device_name": "Rep", "mesh_role": "slave", "device_mac_address": "02:00:00:00:02:01",
+         "node_interfaces": [
+             {"uid": "i3", "name": "AP:2G:0", "type": "WLAN", "ssid": "TestNet", "mac_address": "02:00:00:00:02:02",
+              "current_channel": 6, "current_channel_info": {"channel_width": None}, "node_links": []},
+             {"uid": "i4", "name": "AP:5G:0", "type": "WLAN", "ssid": "TestNet", "mac_address": "02:00:00:00:02:03",
+              "current_channel": 40, "node_links": []},
+             {"uid": "i5", "name": "UPLINK:2G:0", "type": "WLAN", "ssid": "TestNet", "mac_address": "02:00:00:00:02:04",
+              "current_channel": 6, "node_links": []},
+         ]},
+    ]}
+    box, rep = access_points(m)
+    assert box["cells"][0]["width_mhz"] == 20
+    assert box["cells"][0]["utilization"] == 0
+    assert box["cells"][0]["noise"] == -104
+    assert box["cells"][1]["width_mhz"] == 80
+    assert box["cells"][1]["utilization"] == 13
+    assert box["cells"][1]["noise"] is None
+    assert [c["name"] for c in rep["cells"]] == ["AP:2G:0", "AP:5G:0"]
+    assert rep["cells"][0]["width_mhz"] is None
+    assert rep["cells"][0]["utilization"] is None
+    assert rep["cells"][0]["noise"] is None
+    assert rep["cells"][1]["width_mhz"] is None

@@ -2,7 +2,7 @@
 
 Läuft in den öffentlichen Tests (Paket A20). Startet bei einem leeren Projekt, lädt das Beispielhaus über die Startseite
 und geht Auswertung, Simulation mit Empfehlung, Editor mit Räumen, Messen mit nachgebildeter App-Brücke, Suchen mit
-Fundort, Export und Import, englische Oberfläche und „Beispiel beenden“ durch. Konsolenfehler lassen den Lauf scheitern.
+Fundort, Ausrichten, Zigbee/Thread, Export und Import, englische Oberfläche und „Beispiel beenden“ durch. Konsolenfehler lassen den Lauf scheitern.
 
 Aufruf über scripts/ui_test.sh --demo [--ingress], von Hand:
     WIFI_SURVEY_DATA=/tmp/ws-ui .venv/bin/wifi-survey serve --port 8771 &
@@ -138,7 +138,7 @@ def main():
         page.click("#panel .toolbar button:has-text('Räume')")
         page.wait_for_selector("#panel .room-row input", timeout=30000)
         names = {r["name"] for r in api(f"/api/floors/{fid}/rooms")["rooms"]}
-        assert {"Wohnen", "Küche", "Flur"} <= names, names
+        assert {"Wohnen", "Küche", "Flur", "WC", "Abstellraum"} <= names, names
         page.wait_for_function("() => [...document.querySelectorAll('#canvas text.room-label')].some((t) => t.textContent === 'Küche')",
                                timeout=15000)
         page.screenshot(path=SHOTS / "d05-raeume.png")
@@ -192,6 +192,50 @@ def main():
         assert len(found) == 1 and found[0]["device"] == dev["key"], found
         assert found[0]["room_rank"] is None or found[0]["room_rank"] >= 1, found
         page.screenshot(path=SHOTS / "d08-fundort.png")
+
+        # 6b. Ausrichten: zwei Punktpaare setzen und speichern, danach die alte Lage wiederherstellen
+        page.goto(BASE + "/#/ausrichten")
+        page.wait_for_selector("text=Punktpaare")
+        page.wait_for_timeout(800)
+        cur_id = page.evaluate("() => window.wifiSurvey.view.cur.id")
+        old = api(f"/api/floors/{cur_id}")["transform"]
+        page.click("button:has-text('Punktpaare')")
+        for pt in ((2.0, 2.0), (3.0, 2.5), (8.0, 7.0), (9.0, 7.5)):     # Stockwerk, Bezug, Stockwerk, Bezug
+            page.mouse.click(*screen(page, pt))
+        page.wait_for_function("() => document.querySelector('#savestate').textContent === 'Gespeichert'", timeout=15000)
+        new = api(f"/api/floors/{cur_id}")["transform"]
+        assert abs(new["dx_m"] - old["dx_m"] - 1) < 0.1 and abs(new["dy_m"] - old["dy_m"] - 0.5) < 0.1, (old, new)
+        page.goto(BASE + "/#/start")
+        api(f"/api/floors/{cur_id}", "PATCH", {"transform": old})
+
+        # 6c. Zigbee/Thread: Netze auf dem Plan, Gerät mit Weg wählen, Platz für einen Router, zweites Stockwerk
+        page.goto(BASE + f"/#/netze/{fid}")
+        page.wait_for_selector("#canvas g[data-mesh]", timeout=30000)
+        nets = api(f"/api/mesh?floor={fid}")["networks"]
+        weak = next(n for n in nets if n["stats"]["schwach"] + n["stats"]["kritisch"])
+        for n in nets:
+            page.click(f"#panel button[data-net='{n['id']}']")
+            page.wait_for_function("(k) => document.querySelectorAll('#panel .ev-device').length === k", arg=len(n["nodes"]), timeout=10000)
+            page.screenshot(path=SHOTS / f"d11-netz-{n['tech']}-{n['channel']}.png")
+        page.click(f"#panel button[data-net='{weak['id']}']")
+        node = next(n for n in weak["nodes"] if n["rating"] in ("schwach", "kritisch"))
+        page.click(f"[id='mesh-{node['id']}']")
+        page.wait_for_selector(f"[id='mesh-{node['id']}'].selected:has-text('Weg:')")
+        page.click("#mesh-suggest")
+        page.wait_for_selector("#panel .callout:has-text('Router')", timeout=60000)
+        place = api(f"/api/mesh/{weak['id']}/router", "POST")["place"]
+        if place["floor_id"] != fid:
+            page.click("button:has-text('Stelle zeigen')")
+        page.wait_for_selector("#mesh-suggestion", timeout=15000)
+        page.wait_for_timeout(800)
+        page.screenshot(path=SHOTS / "d12-netz-router.png")
+        page.set_viewport_size({"width": 412, "height": 860})
+        page.emulate_media(color_scheme="dark")
+        page.wait_for_timeout(500)
+        page.screenshot(path=SHOTS / "d13-netz-handy-dunkel.png")
+        page.emulate_media(color_scheme="light")
+        page.set_viewport_size({"width": 1400, "height": 900})
+        page.evaluate("() => sessionStorage.clear()")
 
         # 7. Export und Import über die Oberfläche
         with urllib.request.urlopen(BASE + "/api/project/export") as r:

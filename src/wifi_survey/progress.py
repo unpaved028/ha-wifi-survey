@@ -96,7 +96,7 @@ def steps(project: Project, m: dict | None) -> list[dict]:
         status = "done"
     add("aps", tr("Router und Repeater platzieren"), status, detail, f"#/stockwerk/{first.id}", tr("Geräte setzen"))
 
-    n_dev = sum(1 for f in floors for d in f.devices if d.kind != "ap")
+    n_dev = sum(1 for f in floors for d in f.devices if d.kind not in ("ap", "mesh"))
     n_meas = len((m or {}).get("shellys", [])) + len((m or {}).get("clients", []))
     if n_dev:
         detail = (tr("{n} Geräte platziert, im Messlauf {measured} WLAN-Geräte.", n=n_dev, measured=n_meas) if n_meas

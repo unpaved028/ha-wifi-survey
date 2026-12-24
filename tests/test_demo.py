@@ -15,7 +15,7 @@ def test_demo_house_end_to_end(client, tmp_path):  # noqa: F811 (Fixture)
     eg, og = sorted(p["floors"], key=lambda f: f["level"])
     assert og["reference_floor"] == eg["id"] and eg["scale"]["px_per_m"] > 0
     assert len(eg["walls"]) == len(demo.WALLS["eg"]) and eg["survey"] and eg["room_labels"]
-    assert {d["kind"] for d in eg["devices"]} == {"ap", "client"}
+    assert {d["kind"] for d in eg["devices"]} == {"ap", "client", "mesh"}
     files = list((tmp_path / "messungen").glob(f"*{demo.MEASUREMENT_SUFFIX}"))
     assert len(files) == 1 and json.loads(files[0].read_text())["demo"]
 
@@ -24,6 +24,9 @@ def test_demo_house_end_to_end(client, tmp_path):  # noqa: F811 (Fixture)
     assert ev.json()["coverage"]["flaeche_m2"] > 80
     names = {r["name"] for r in client.get(f"/api/floors/{og['id']}/rooms").json()["rooms"]}
     assert {"Kinderzimmer", "Schlafen", "Bad", "Büro"} <= names, names
+
+    names = [r["name"] for r in client.get(f"/api/floors/{eg['id']}/rooms").json()["rooms"]]
+    assert sorted(names) == ["Abstellraum", "Arbeiten", "Flur", "Küche", "WC", "Wohnen"], names      # auch die schmalen Räume
 
     devs = client.get("/api/locate/devices").json()
     assert devs["source"] == "beispiel" and devs["error"] is None

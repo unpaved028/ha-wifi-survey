@@ -60,6 +60,12 @@ export function setLangPref(pref) {
   location.reload();
 }
 
+/** Gebietsschema für Datum und Zahlen (Englisch: das des Browsers, sonst britisch). */
+export function locale() {
+  if (current === 'de') return 'de-DE';
+  return (navigator.languages || [navigator.language]).find((l) => pick(l) === current) || 'en-GB';
+}
+
 export function lang() {
   return current;
 }

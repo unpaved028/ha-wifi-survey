@@ -5,6 +5,7 @@
 //   #/ausrichten        Stockwerke übereinander ausrichten
 //   #/auswertung/<id>   Ausleuchtung, Simulation, Empfehlung
 //   #/messen/<id>       Rundgang mit dem Handy (Android-App)
+//   #/netze/<id>        Zigbee- und Thread-Netze
 
 import { api } from './api.js';
 import { LANGS, langPref, setLangPref, t } from './i18n.js';
@@ -15,6 +16,7 @@ import { EvaluationView } from './evaluate.js';
 import { SurveyView } from './survey.js';
 import { LocateView } from './locate.js';
 import { StartView } from './start.js';
+import { MeshView } from './mesh.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -252,13 +254,14 @@ function renderTabs() {
     }
     tabs.appendChild(a);
   };
-  add('#/start', 'Start', 'Geführter Ablauf und Stand des Projekts');
-  add('#/plaene', 'Pläne');
-  for (const f of ctx.floorsSorted()) add(`#/stockwerk/${f.id}`, f.name, `Ebene ${f.level}`);
-  if ((ctx.project?.floors || []).length > 1) add('#/ausrichten', 'Ausrichten');
-  if ((ctx.project?.floors || []).length) add('#/auswertung', 'Auswertung');
-  if ((ctx.project?.floors || []).length) add('#/messen', 'Messen');
-  if ((ctx.project?.floors || []).length) add('#/suchen', 'Suchen');
+  add('#/start', t('Start'), t('Geführter Ablauf und Stand des Projekts'));
+  add('#/plaene', t('Pläne'));
+  for (const f of ctx.floorsSorted()) add(`#/stockwerk/${f.id}`, f.name, t('Ebene {level}', { level: f.level }));
+  if ((ctx.project?.floors || []).length > 1) add('#/ausrichten', t('Ausrichten'));
+  if ((ctx.project?.floors || []).length) add('#/auswertung', t('Auswertung'));
+  if ((ctx.project?.floors || []).length) add('#/messen', t('Messen'));
+  if ((ctx.project?.floors || []).length) add('#/suchen', t('Suchen'));
+  if ((ctx.project?.floors || []).length) add('#/netze', t('Zigbee/Thread'), t('Zigbee- und Thread-Netze: Verbindungen, Wege, Kanäle'));
   tabs.querySelector('a.active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 }
 
@@ -279,6 +282,12 @@ function route() {
 async function doRoute() {
   if (ctx.view) {
     await ctx.view.unmount();
+    // Antworten, die erst nach dem Wechsel eintreffen, zeichnen ins Leere statt in die neue Ansicht
+    ctx.view.ctx = Object.create(ctx, {
+      panel: { value: document.createElement('div') },
+      hint: { value: () => {} },
+      status: { value: () => {} },
+    });
     ctx.view = null;
   }
   ctx.panel.replaceChildren();
@@ -290,7 +299,7 @@ async function doRoute() {
   if (m) {
     const floor = ctx.project.floors.find((f) => f.id === m[1]);
     if (!floor) {
-      ctx.toast('Stockwerk nicht gefunden', 'error');
+      ctx.toast(t('Stockwerk nicht gefunden'), 'error');
       ctx.navigate('#/plaene');
       return;
     }
@@ -305,6 +314,9 @@ async function doRoute() {
   } else if (hash.startsWith('#/messen')) {
     document.body.dataset.view = 'survey';
     ctx.view = new SurveyView(ctx, hash.split('/')[2] || sessionStorage.getItem('ws-eval-floor'));
+  } else if (hash.startsWith('#/netze')) {
+    document.body.dataset.view = 'mesh';
+    ctx.view = new MeshView(ctx, hash.split('/')[2] || sessionStorage.getItem('ws-eval-floor'));
   } else if (hash.startsWith('#/start')) {
     document.body.dataset.view = 'start';
     ctx.view = new StartView(ctx);
@@ -316,7 +328,7 @@ async function doRoute() {
     ctx.view = new PlansView(ctx);
   }
   await ctx.view.mount();
-  if ((ctx.view instanceof EvaluationView || ctx.view instanceof SurveyView) && ctx.view.floor) sessionStorage.setItem('ws-eval-floor', ctx.view.floor.id);
+  if ((ctx.view instanceof EvaluationView || ctx.view instanceof SurveyView || ctx.view instanceof MeshView) && ctx.view.floor) sessionStorage.setItem('ws-eval-floor', ctx.view.floor.id);
   renderTabs();
 }
 
@@ -367,5 +379,11 @@ async function init() {
 }
 
 window.wifiSurvey = ctx; // für Tests und Fehlersuche in der Konsole
+// feste Beschriftungen aus index.html
+$('#tabs').setAttribute('aria-label', t('Ansichten'));
+$('#savestate').title = t('Speicherstand');
+$('#panel').setAttribute('aria-label', t('Werkzeuge und Eigenschaften'));
+$('#canvas').setAttribute('aria-label', t('Zeichenfläche'));
+
 initThemePicker();
 init();

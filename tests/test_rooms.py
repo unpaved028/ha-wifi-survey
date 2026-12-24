@@ -36,6 +36,16 @@ def test_door_separates_rooms_wide_opening_joins_them():
     assert len(one["rooms"]) == 1 and round(one["rooms"][0]["area_m2"]) == 28
 
 
+def test_narrow_room_counts_niche_does_not():
+    f = two_rooms(0.9)
+    # schmaler Raum rechts: 1,4 m breit und 4 m tief; der Kern nach dem Schließen der Türen hat unter 1 m²
+    f.walls.append(Wall(id="wc", a=(1140, 500), b=(1140, 900), thickness_px=12))
+    areas = [r["area_m2"] for r in rooms.compute(f)["rooms"]]
+    assert len(areas) == 3 and 4 < areas[-1] < 6, areas
+    f.walls[-1] = Wall(id="wc", a=(1230, 500), b=(1230, 900), thickness_px=12)     # 0,6 m: Schacht, kein Raum
+    assert len(rooms.compute(f)["rooms"]) == 2
+
+
 def test_names_from_home_assistant_and_own_labels():
     devs = [shelly("aa0000000001", 600, 650), shelly("aa0000000002", 650, 700), shelly("aa0000000003", 700, 750)]
     areas = {"shelly:aa0000000001": "Küche", "shelly:aa0000000002": "Wohnzimmer", "shelly:aa0000000003": "Küche"}

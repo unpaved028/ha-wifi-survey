@@ -29,6 +29,7 @@ from .models import Floor
 # zusammen (EG: Küche und Gang 81 m²).
 DOOR_M = 1.2
 MIN_ROOM_M2 = 1.0       # kleinere Flächen (Nischen, Schächte) gehören zum Nachbarraum
+MIN_NARROW_M2 = 2.5     # schmaler Raum (WC, Abstellraum): Vom Kern bleibt nach dem Schließen der Türen fast nichts, die Fläche bis zu den Wänden zählt
 RES_M = 0.05            # feines Raster für Wände und Türen
 MAX_NAMES = 3           # höchstens so viele Bereiche aus HA im Namen
 SIMPLIFY_M = 0.1        # Umrisse bis auf diese Abweichung vereinfachen
@@ -70,11 +71,12 @@ def compute(floor: Floor, areas: dict[str, str] | None = None) -> dict:
     # Erosion reicht nicht: Es lässt Lücken in dünnen, geraden Wänden offen). Gänge, die schmaler als DOOR_M sind,
     # verschwinden dabei; ihre Fläche fällt unten dem Nachbarraum zu, wie die Wandflächen selbst.
     r = max(1, round(DOOR_M / 2 / RES_M))
-    grown = cv2.dilate(walls, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    grown = cv2.dilate(walls, kernel)
     free = (inside & (grown == 0)).astype(np.uint8)
     n, lab = cv2.connectedComponents(free, connectivity=4)
     sizes = np.bincount(lab.ravel(), minlength=n) * RES_M * RES_M
-    small = np.nonzero(sizes < MIN_ROOM_M2)[0]
+    small = [k for k in np.nonzero(sizes < MIN_ROOM_M2)[0] if k and not _narrow_room(lab == k, walls, grown, kernel)]
     lab[np.isin(lab, small)] = 0
     # Wände, Türlinien und kleine Reste dem nächsten Raum zuordnen
     if (lab > 0).any():
@@ -154,6 +156,16 @@ def compute(floor: Floor, areas: dict[str, str] | None = None) -> dict:
         _cache.clear()
     _cache[key] = out
     return out
+
+
+def _narrow_room(core: np.ndarray, walls: np.ndarray, grown: np.ndarray, kernel: np.ndarray) -> bool:
+    """Schmaler Raum statt Nische: Um den Kern (um die halbe Türbreite geschrumpft) begrenzen ihn fast ringsum Wände,
+    und bis an die Wände misst er mindestens MIN_NARROW_M2."""
+    c = core.astype(np.uint8)
+    ring = (cv2.dilate(c, np.ones((3, 3), np.uint8)) > 0) & ~core
+    if (grown[ring] > 0).mean() < 0.9:
+        return False
+    return float(((cv2.dilate(c, kernel) > 0) & (walls == 0)).sum()) * RES_M * RES_M >= MIN_NARROW_M2
 
 
 def public(res: dict) -> list[dict]:

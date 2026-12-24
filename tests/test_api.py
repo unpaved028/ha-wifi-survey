@@ -302,6 +302,18 @@ def test_planning_without_measurement(client):
     assert "best" in body["maps5"] and body["coverage5"]                       # eigene Zugangspunkte: auch 5 GHz
     assert client.get(f"/api/floors/{fid}/evaluation/heatmap.png?ap=best&band=5").status_code == 200
     assert client.get(f"/api/floors/{fid}/evaluation/heatmap.png?ap=nix&band=5").status_code == 404
+    # 6 GHz nur für Zugangspunkte, die es können; schwächer als 5 GHz
+    assert body["maps6"] == [] and body["coverage6"] is None
+    devs = r.json()["devices"]
+    devs[0]["six_ghz"] = True
+    assert client.put(f"/api/floors/{fid}/devices", json=devs).json()["devices"][0]["six_ghz"] is True
+    six = client.get(f"/api/floors/{fid}/evaluation").json()
+    assert six["maps6"] == ["best", "manual:aa11"]
+    assert six["coverage6"]["gut"] <= six["coverage5"]["gut"]
+    assert any("6 GHz: noch keine Messpunkte" in f["text"] for f in six["findings"])
+    assert client.get(f"/api/floors/{fid}/evaluation/heatmap.png?ap=best&band=6").status_code == 200
+    sim6 = client.post("/api/simulation", json={"floor_id": fid, "band": "6", "moved": {"manual:aa11": {"floor_id": fid, "pos": [300, 300]}}})
+    assert sim6.status_code == 200 and sim6.json()["band"] == "6", sim6.text
     sim = client.post("/api/simulation", json={"floor_id": fid, "moved": {"manual:bb22": {"floor_id": fid, "pos": [600, 300]}}})
     assert sim.status_code == 200 and sim.json()["uplinks"][0]["label"] == "Repeater", sim.text
 

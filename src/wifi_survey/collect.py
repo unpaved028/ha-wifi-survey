@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,6 +20,18 @@ def _norm_mac(mac: str | None) -> str:
     return (mac or "").upper().replace("-", ":")
 
 
+def _width_mhz(iface: dict) -> int | None:
+    raw = (iface.get("current_channel_info") or {}).get("channel_width")
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return int(raw) if raw > 0 else None
+    if isinstance(raw, str):
+        hit = re.search(r"\d+", raw)
+        if hit:
+            val = int(hit.group())
+            return val if val > 0 else None
+    return None
+
+
 def access_points(mesh: dict) -> list[dict]:
     """Mesh-Knoten (Box und Repeater) mit ihren WLAN-Funkzellen und der Anbindung."""
     nodes = {n["uid"]: n for n in mesh["nodes"]}
@@ -32,13 +45,17 @@ def access_points(mesh: dict) -> list[dict]:
                 # Einschätzung von FRITZ!OS zum Platz des Repeaters je Band („ok“, „too_close“ …)
                 position["5" if "5G" in iface["name"] else "2.4" if "2G" in iface["name"] else iface["name"]] = \
                     iface["client_position"]
-            if iface.get("type") == "WLAN" and iface.get("ssid"):
+            if iface.get("type") == "WLAN" and iface.get("ssid") and not iface.get("name", "").startswith("UPLINK"):
+                anpi = iface.get("anpi")
                 cells.append({
                     "name": iface["name"],
                     "bssid": _norm_mac(iface.get("mac_address")),
                     "ssid": iface["ssid"],
                     "channel": iface.get("current_channel"),
-                    "band": "5" if "5G" in iface["name"] else "2.4" if "2G" in iface["name"] else iface["name"],
+                    "band": "6" if "6G" in iface["name"] else "5" if "5G" in iface["name"] else "2.4" if "2G" in iface["name"] else iface["name"],
+                    "width_mhz": _width_mhz(iface),
+                    "utilization": iface.get("channel_utilization"),
+                    "noise": None if anpi in (None, 255) else anpi,
                 })
             if n.get("mesh_role") == "slave":
                 for link in iface.get("node_links", []):

@@ -1,5 +1,7 @@
 // Geometrie-Helfer. Punkte sind [x, y]-Arrays in Weltkoordinaten der jeweiligen Ansicht.
 
+import { num } from './i18n.js';
+
 export const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 export const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
 export const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
@@ -61,9 +63,9 @@ export function rotate(p, deg) {
   return [p[0] * c - p[1] * s, p[0] * s + p[1] * c];
 }
 
-// Zahlenformat mit deutschem Komma
+// Zahl mit dem Dezimalzeichen der Sprache; ohne Tausendertrennung, weil parseNumber() die Werte aus Feldern liest
 export function fmt(n, digits = 2) {
-  return Number(n).toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return num(n, digits);
 }
 
 export function fmtLength(px, pxPerM) {

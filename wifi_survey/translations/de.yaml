@@ -8,5 +8,8 @@ configuration:
   fritzbox_password:
     name: FRITZ!Box-Passwort
     description: Passwort dieses Benutzers. Ohne Zugang lassen sich Pläne bearbeiten und Projekte importieren, aber keine Messläufe starten.
+  access_key:
+    name: Zugangsschlüssel
+    description: Schützt den direkten Port (unten). Die Android-App und Browser fragen einmal danach. Ohne Schlüssel kann jeder im Heimnetz WiFi Survey über diesen Port öffnen. Die Seitenleiste braucht ihn nie.
 network:
-  8099/tcp: Direktzugriff ohne Anmeldung, nur für die Android-App zum Messen (z. B. 8770). Leer lassen, wenn du nicht mit dem Handy misst.
+  8099/tcp: Direktzugriff für die Android-App zum Messen (z. B. 8770), mit dem Zugangsschlüssel geschützt, wenn du einen setzt. Leer lassen, wenn du nicht mit dem Handy misst.

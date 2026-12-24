@@ -42,8 +42,8 @@ WALLS = {
         (0, 5, 5.0, 5, INT, Z), (5.9, 5, 7.9, 5, INT, Z), (8.8, 5, 11.0, 5, INT, Z), (11.8, 5, 12, 5, INT, Z),
         (7.5, 0, 7.5, 1.0, INT, Z), (7.5, 1.9, 7.5, 5, INT, Z),
         (4, 5, 4, 6.5, LIGHT, TB), (4, 7.4, 4, 9, LIGHT, TB),
-        (9, 5, 9, 6.0, LIGHT, TB), (9, 6.8, 9, 9, LIGHT, TB),
-        (10.5, 5, 10.5, 9, LIGHT, TB),
+        (8.9, 5, 8.9, 6.0, LIGHT, TB), (8.9, 6.8, 8.9, 9, LIGHT, TB),
+        (10.4, 5, 10.4, 9, LIGHT, TB),
     ],
     "og": [
         (0, 0, 12, 0, EXT, Z), (12, 0, 12, 9, EXT, Z), (0, 9, 12, 9, EXT, Z), (0, 0, 0, 9, EXT, Z),
@@ -55,8 +55,8 @@ WALLS = {
 }
 # Räume: Name und Rechteck (x0, y0, x1, y1) in Metern; die App erkennt sie selbst aus den Wänden, hier nur die Namen
 ROOMS = {
-    "eg": [(N_("Wohnen"), (0, 0, 7.5, 5)), (N_("Küche"), (7.5, 0, 12, 5)), (N_("Arbeiten"), (0, 5, 4, 9)), (N_("Flur"), (4, 5, 9, 9)),
-           (N_("WC"), (9, 5, 10.5, 9)), (N_("Abstellraum"), (10.5, 5, 12, 9))],
+    "eg": [(N_("Wohnen"), (0, 0, 7.5, 5)), (N_("Küche"), (7.5, 0, 12, 5)), (N_("Arbeiten"), (0, 5, 4, 9)), (N_("Flur"), (4, 5, 8.9, 9)),
+           (N_("WC"), (8.9, 5, 10.4, 9)), (N_("Abstellraum"), (10.4, 5, 12, 9))],
     "og": [(N_("Schlafen"), (0, 0, 6, 5)), (N_("Kinderzimmer"), (6, 0, 12, 5)), (N_("Bad"), (0, 5, 4, 9)), (N_("Flur oben"), (4, 5, 8, 9)),
            (N_("Büro"), (8, 5, 12, 9))],
 }
@@ -71,6 +71,29 @@ CLIENTS = [
     ("eg", N_("Lautsprecher Küche"), (11.5, 0.6), True), ("og", N_("Laptop"), (10.5, 7.5), True),
     ("og", N_("Handy Lena"), (9.5, 2.5), False), ("eg", N_("Tablet"), (4.0, 1.5), False), ("og", N_("Handy Max"), (1.5, 1.8), False),
 ]
+# Zigbee- und Thread-Netze (Entscheidung 0020): Netz, Stockwerk, Name, Bereich, Rolle, Platz (m), Batterie
+MESH_NETS = {
+    "zb": {"id": "zigbee:0200000000000a00", "tech": "zigbee", "name": "Zigbee2MQTT", "channel": 17, "source": "z2m"},
+    "th": {"id": "thread:0200000000000b00", "tech": "thread", "name": "ha-thread", "channel": 15, "source": "matter", "preferred": True},
+    "sp": {"id": "thread:0200000000000c00", "tech": "thread", "name": "speaker-net", "channel": 25, "source": "matter"},
+}
+MESH = [
+    ("zb", "eg", N_("Zigbee-Koordinator"), N_("Arbeiten"), "coordinator", (1.6, 7.4), False),
+    ("zb", "eg", N_("Steckdose Flur"), N_("Flur"), "router", (6.4, 5.4), False),
+    ("zb", "eg", N_("Lampe Wohnen"), N_("Wohnen"), "router", (3.8, 2.4), False),
+    ("zb", "eg", N_("Fensterkontakt Küche"), N_("Küche"), "end", (9.6, 0.4), True),
+    ("zb", "og", N_("Lampe Schlafen"), N_("Schlafen"), "router", (3.0, 2.6), False),
+    ("zb", "og", N_("Thermostat Bad"), N_("Bad"), "end", (0.5, 7.2), True),
+    ("zb", "og", N_("Thermostat Kinderzimmer"), N_("Kinderzimmer"), "end", (11.5, 1.4), True),
+    ("zb", "og", N_("Thermostat Büro"), N_("Büro"), "end", (11.5, 7.6), True),
+    ("th", "eg", N_("Border Router Home Assistant"), N_("Arbeiten"), "border_router", (2.6, 7.4), False),
+    ("th", "eg", N_("Steckdose Wohnen"), N_("Wohnen"), "router", (6.8, 3.6), False),
+    ("th", "eg", N_("Türsensor Haustür"), N_("Flur"), "end", (5.8, 8.6), True),
+    ("th", "og", N_("Klimasensor Schlafen"), N_("Schlafen"), "end", (0.6, 0.8), True),
+    ("sp", "eg", N_("Lautsprecher Wohnen"), N_("Wohnen"), "border_router", (1.0, 0.8), False),
+]
+TRUE_MESH = {"p0": -54.0, "k": 1.0, "c": 13.0}      # Stecker und Sensoren funken schwächer als ein Router
+MESH_HEARD_DB = -100
 # „wahre“ Ausbreitung im Beispiel: P0 je Rolle, Wandfaktor, Decke, Abgleich für die Sicht des Zugangspunkts
 TRUE_24 = {"p0": {"master": -36.0, "slave": -38.0}, "k": 1.0, "c": 13.0, "up": -4.0}
 TRUE_5 = {"p0": {"master": -43.0, "slave": -45.0}, "k": 1.5, "c": 17.0, "up": -5.0}
@@ -148,6 +171,9 @@ def fill(project: Project, demo_floors: list[Floor], new_id: Callable[[str], str
             by_fid[fid].devices.append(Placement(id=new_id("d"), key=_key("client", mac), kind="client", label=tr(name),
                                                  pos=px(fid, pos)))
 
+    for i, (_, fid, name, _a, _r, pos, _b) in enumerate(MESH):
+        by_fid[fid].devices.append(Placement(id=new_id("d"), key=f"mesh:{_mesh_id(i)}", kind="mesh", label=tr(name), pos=px(fid, pos)))
+
     b = ev.Building(project)
 
     def predict(ap: dict, fid: str, pos, band: str, up: bool = False) -> float:
@@ -188,6 +214,39 @@ def fill(project: Project, demo_floors: list[Floor], new_id: Callable[[str], str
     project.demo = True
     return {"version": 1, "timestamp": datetime.now(UTC).isoformat(timespec="seconds"), "scan": False, "demo": True,
             "access_points": [a["measurement"] for a in aps], "clients": m_clients, "shellys": [], "shelly_candidates": []}
+
+
+def _mesh_id(i: int) -> str:
+    return f"02000000000d{i + 1:04x}"
+
+
+def mesh_snapshot(project: Project) -> dict:
+    """Zigbee- und Thread-Netze des Beispiels wie aus mesh_sources.collect: Verbindungen aus Abstand, Wänden und Decken."""
+    rng = np.random.default_rng(SEED)
+    b = ev.Building(project)
+    place = {d.key: (f, d.pos) for f in b.floors for d in f.devices if d.kind == "mesh"}
+    nets = {k: {**n, "nodes": [], "links": []} for k, n in MESH_NETS.items()}
+    for i, (net, _, name, area, role, _p, battery) in enumerate(MESH):
+        nets[net]["nodes"].append({"id": _mesh_id(i), "key": f"mesh:{_mesh_id(i)}", "name": tr(name), "area": tr(area), "model": "",
+                                   "role": role, "battery": battery, "available": True, "failed": False})
+    for net in nets.values():
+        heard = []
+        for i, x in enumerate(net["nodes"]):
+            for y in net["nodes"][i + 1:]:
+                if x["role"] == y["role"] == "end":
+                    continue
+                (fa, pa), (fb, pb) = place[x["key"]], place[y["key"]]
+                d3, wall, n = b.link(fa, b.to_m(fa, [pa])[0], fb, b.to_m(fb, [pb]))
+                v = float(ev.predict(TRUE_MESH["p0"], TRUE_MESH["k"], TRUE_MESH["c"], d3, wall, n)[0]) + float(rng.normal(0, 2.0))
+                if v >= MESH_HEARD_DB:
+                    heard.append((x, y, round(v)))
+        for x, y, v in heard:
+            a, c = (y, x) if x["role"] == "end" else (x, y)      # c ist das Endgerät, falls eines dabei ist
+            if c["role"] == "end" and v < max(w for p, q, w in heard if c in (p, q)):
+                continue        # Endgeräte hängen nur an einem Elternknoten, hier am stärksten
+            value = {"rssi": v, "lq": None} if net["tech"] == "thread" else {"lqi": max(1, min(255, round((v + 100) * 4.5)))}
+            net["links"].append({"a": a["id"], "b": c["id"], "child": c["role"] == "end", **value})
+    return {"version": 1, "timestamp": datetime.now(UTC).isoformat(timespec="seconds"), "networks": list(nets.values()), "notes": []}
 
 
 def measurement_name() -> str:

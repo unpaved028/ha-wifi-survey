@@ -170,4 +170,4 @@ def test_band5_without_5ghz_cells_is_empty_and_unknown_band_fails():
     assert scene(band="5").aps == {}
     import pytest
     with pytest.raises(ValueError):
-        scene(band="6")
+        scene(band="60")

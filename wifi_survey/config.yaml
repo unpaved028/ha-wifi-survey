@@ -1,6 +1,6 @@
 # WiFi Survey – Home Assistant app (https://contributors.home-assistant.io/apps/reference/configuration/)
 name: WiFi Survey
-version: "1.11.0"
+version: "1.16.0"
 slug: wifi_survey
 description: Upload floor plans, detect walls automatically and place your devices – WiFi coverage maps, simulation, recommendations and a device finder
 url: https://github.com/unpaved028/ha-wifi-survey
@@ -14,7 +14,7 @@ panel_icon: mdi:wifi-marker
 panel_title: WiFi Survey
 homeassistant_api: true
 hassio_api: true
-# Direktzugriff ohne Anmeldung, nur für die Android-App zum Messen; standardmäßig aus
+# Direktzugriff für die Android-App zum Messen; standardmäßig aus, mit access_key geschützt (Entscheidung 0021)
 ports:
   8099/tcp: null
 options:
@@ -25,3 +25,4 @@ schema:
   fritzbox_host: str
   fritzbox_user: str
   fritzbox_password: password
+  access_key: password?

@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.13"
 
 [[package]]
@@ -624,7 +624,7 @@ wheels = [
 
 [[package]]
 name = "wifi-survey"
-version = "1.11.0"
+version = "1.16.0"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
@@ -632,6 +632,7 @@ dependencies = [
     { name = "opencv-contrib-python-headless" },
     { name = "python-multipart" },
     { name = "uvicorn" },
+    { name = "websockets" },
 ]
 
 [package.dev-dependencies]
@@ -639,7 +640,6 @@ dev = [
     { name = "httpx" },
     { name = "playwright" },
     { name = "pytest" },
-    { name = "websockets" },
 ]
 
 [package.metadata]
@@ -649,6 +649,7 @@ requires-dist = [
     { name = "opencv-contrib-python-headless", specifier = ">=5.0.0.93" },
     { name = "python-multipart", specifier = ">=0.0.32" },
     { name = "uvicorn", specifier = ">=0.30" },
+    { name = "websockets", specifier = ">=17.4" },
 ]
 
 [package.metadata.requires-dev]
@@ -656,5 +657,4 @@ dev = [
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "playwright", specifier = ">=1.64.1" },
     { name = "pytest", specifier = ">=9.2.0" },
-    { name = "websockets", specifier = ">=17.4" },
 ]

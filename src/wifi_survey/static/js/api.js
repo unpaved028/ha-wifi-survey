@@ -14,6 +14,7 @@ async function request(method, url, body, isForm = false) {
     }
   }
   const res = await fetch(url, opts);
+  if (res.status === 401) location.reload();       // Zugangsschlüssel neu oder geändert: der Server zeigt die Eingabeseite
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
     let code = null;
@@ -75,6 +76,9 @@ export const api = {
   locate: (device, basis = 'auto') => request('POST', 'api/locate', { device, basis }),
   addFound: (floorId, body) => request('POST', `api/floors/${floorId}/found`, body),
   deleteFound: (floorId, id) => request('DELETE', `api/floors/${floorId}/found/${id}`),
+  mesh: (floorId) => request('GET', `api/mesh${floorId ? `?floor=${floorId}` : ''}`),
+  meshScan: () => request('POST', 'api/mesh/scan'),
+  meshRouter: (netId) => request('POST', `api/mesh/${encodeURIComponent(netId)}/router`),
   exportUrl: () => 'api/project/export',
   importProject(file) {
     const form = new FormData();

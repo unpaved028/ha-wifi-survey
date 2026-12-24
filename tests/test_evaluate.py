@@ -206,3 +206,244 @@ def test_own_model_for_5ghz():
     assert base["model"]["has5"] == {"ap:0212379c0fb4": False}
     res = ev.evaluate_floor(p, og, m, base)
     assert res["_maps5"] == {} and res["coverage5"] is None
+
+
+def _names(m: dict, project: Project | None = None) -> ev._Names:
+    return ev._Names(project or Project(), ev._measurement_index(m)[1])
+
+
+def _ap(name: str, mac: str, role: str, uplink: str | None, cells: list[dict], **extra) -> dict:
+    return {"name": name, "mac": mac, "role": role,
+            "uplink": {"type": uplink} if uplink else None, "cells": cells, **extra}
+
+
+def test_channel_findings_24ghz_channel_and_width():
+    m_bad = {"access_points": [_ap("Box", "02:00:00:00:10:01", "master", None, [
+        {"name": "AP:2G:0", "bssid": "02:00:00:00:10:02", "band": "2.4", "channel": 3, "width_mhz": 40, "utilization": 95},
+    ])]}
+    findings = ev.channel_findings(m_bad, _names(m_bad))
+    assert len(findings) == 2
+    assert all(f["level"] == "info" for f in findings)
+    assert any("Kanal 3" in f["text"] and "überlappt" in f["text"] for f in findings)
+    assert any("40 MHz" in f["text"] for f in findings)
+    assert all("95" not in f["text"] and "%" not in f["text"] for f in findings)
+
+    m_ok = {"access_points": [
+        _ap("Box", "02:00:00:00:10:01", "master", None, [
+            {"name": "AP:2G:0", "bssid": "02:00:00:00:10:02", "band": "2.4", "channel": 1, "width_mhz": 20, "utilization": 99}]),
+        _ap("RepA", "02:00:00:00:10:11", "slave", "LAN", [
+            {"name": "AP:2G:0", "bssid": "02:00:00:00:10:12", "band": "2.4", "channel": 6, "width_mhz": None}]),
+        _ap("RepB", "02:00:00:00:10:21", "slave", "LAN", [
+            {"name": "AP:2G:0", "bssid": "02:00:00:00:10:22", "band": "2.4", "channel": 11, "width_mhz": 20}]),
+    ]}
+    assert ev.channel_findings(m_ok, _names(m_ok)) == []
+
+    # Kanal 13 überlappt nur mit 11 und ist hier erlaubt -> kein Hinweis
+    m_13 = {"access_points": [_ap("Box", "02:00:00:00:10:01", "master", None, [
+        {"name": "AP:2G:0", "bssid": "02:00:00:00:10:02", "band": "2.4", "channel": 13, "width_mhz": 20}])]}
+    assert ev.channel_findings(m_13, _names(m_13)) == []
+
+
+def test_channel_findings_same_channel_and_uplink_rules():
+    # Master + LAN-Repeater auf gleichem Kanal -> ein Hinweis mit beiden Namen
+    m_pair = {"access_points": [
+        _ap("Box", "02:00:00:00:20:01", "master", None, [
+            {"name": "AP:2G:0", "bssid": "02:00:00:00:20:02", "band": "2.4", "channel": 6}]),
+        _ap("RepLan", "02:00:00:00:20:11", "slave", "LAN", [
+            {"name": "AP:2G:0", "bssid": "02:00:00:00:20:12", "band": "2.4", "channel": 6}]),
+    ]}
+    f = ev.channel_findings(m_pair, _names(m_pair))
+    assert len(f) == 1 and f[0]["level"] == "info"
+    assert "Box" in f[0]["text"] and "RepLan" in f[0]["text"] and "Kanal 6" in f[0]["text"]
+
+    # Zwei LAN-Repeater auf demselben Kanal -> ein Hinweis
+    m_two_lan = {"access_points": [
+        _ap("RepA", "02:00:00:00:20:21", "slave", "LAN", [
+            {"name": "AP:2G:0", "bssid": "02:00:00:00:20:22", "band": "2.4", "channel": 11}]),
+        _ap("RepB", "02:00:00:00:20:31", "slave", "LAN", [
+            {"name": "AP:2G:0", "bssid": "02:00:00:00:20:32", "band": "2.4", "channel": 11}]),
+    ]}
+    f2 = ev.channel_findings(m_two_lan, _names(m_two_lan))
+    assert len(f2) == 1 and "RepA" in f2[0]["text"] and "RepB" in f2[0]["text"]
+
+    # Unterschiedliche Kanäle -> kein Hinweis
+    m_diff = {"access_points": [
+        _ap("Box", "02:00:00:00:20:01", "master", None, [
+            {"name": "AP:2G:0", "bssid": "02:00:00:00:20:02", "band": "2.4", "channel": 1}]),
+        _ap("RepLan", "02:00:00:00:20:11", "slave", "LAN", [
+            {"name": "AP:2G:0", "bssid": "02:00:00:00:20:12", "band": "2.4", "channel": 6}]),
+    ]}
+    assert ev.channel_findings(m_diff, _names(m_diff)) == []
+
+    # Per WLAN angebundener Repeater auf gleichem Kanal -> kein Hinweis
+    m_wlan = {"access_points": [
+        _ap("Box", "02:00:00:00:20:01", "master", None, [
+            {"name": "AP:2G:0", "bssid": "02:00:00:00:20:02", "band": "2.4", "channel": 6},
+            {"name": "AP:5G:0", "bssid": "02:00:00:00:20:03", "band": "5", "channel": 36, "width_mhz": 80}]),
+        _ap("RepWlan", "02:00:00:00:20:41", "slave", "WLAN", [
+            {"name": "AP:2G:0", "bssid": "02:00:00:00:20:42", "band": "2.4", "channel": 6},
+            {"name": "AP:5G:0", "bssid": "02:00:00:00:20:43", "band": "5", "channel": 36, "width_mhz": 80}]),
+    ]}
+    assert ev.channel_findings(m_wlan, _names(m_wlan)) == []
+
+    # Unbekannte Anbindung auf gleichem Kanal -> kein Hinweis
+    m_unknown = {"access_points": [
+        _ap("Box", "02:00:00:00:20:01", "master", None, [
+            {"name": "AP:2G:0", "bssid": "02:00:00:00:20:02", "band": "2.4", "channel": 6}]),
+        _ap("RepUnknown", "02:00:00:00:20:51", "slave", None, [
+            {"name": "AP:2G:0", "bssid": "02:00:00:00:20:52", "band": "2.4", "channel": 6}]),
+    ]}
+    assert ev.channel_findings(m_unknown, _names(m_unknown)) == []
+
+
+def test_channel_findings_5ghz_80mhz_blocks():
+    def pair(ch1, w1, ch2, w2):
+        m = {"access_points": [
+            _ap("Box", "02:00:00:00:30:01", "master", None, [
+                {"name": "AP:5G:0", "bssid": "02:00:00:00:30:02", "band": "5", "channel": ch1, "width_mhz": w1}]),
+            _ap("RepLan", "02:00:00:00:30:11", "slave", "LAN", [
+                {"name": "AP:5G:0", "bssid": "02:00:00:00:30:12", "band": "5", "channel": ch2, "width_mhz": w2}]),
+        ]}
+        return ev.channel_findings(m, _names(m))
+
+    f_hit = pair(36, 80, 44, 80)
+    assert len(f_hit) == 1 and f_hit[0]["level"] == "info"
+    assert "36–48" in f_hit[0]["text"] and "Box" in f_hit[0]["text"] and "RepLan" in f_hit[0]["text"]
+    assert pair(36, 80, 52, 80) == []       # verschiedene Blöcke
+    assert pair(36, 80, 44, None) == []     # Breite nicht bei beiden bekannt
+    assert pair(36, 40, 44, 40) == []       # Breite unter 80 MHz
+    f_same = pair(36, None, 36, None)
+    assert len(f_same) == 1 and "Kanal 36" in f_same[0]["text"]
+
+
+def test_channel_findings_noise_and_legacy_measurement():
+    m_noisy = {"access_points": [
+        _ap("Box", "02:00:00:00:40:01", "master", None, [
+            {"name": "AP:2G:0", "bssid": "02:00:00:00:40:02", "band": "2.4", "channel": 1, "noise": -85},
+            {"name": "AP:5G:0", "bssid": "02:00:00:00:40:03", "band": "5", "channel": 36, "noise": -80}]),
+    ]}
+    f = ev.channel_findings(m_noisy, _names(m_noisy))
+    assert len(f) == 2 and all(x["level"] == "info" and "ungewöhnlich hohes Rauschen" in x["text"] for x in f)
+
+    m_quiet = {"access_points": [
+        _ap("Box", "02:00:00:00:40:01", "master", None, [
+            {"name": "AP:2G:0", "bssid": "02:00:00:00:40:02", "band": "2.4", "channel": 1, "noise": -86},
+            {"name": "AP:5G:0", "bssid": "02:00:00:00:40:03", "band": "5", "channel": 36, "noise": None}]),
+    ]}
+    assert ev.channel_findings(m_quiet, _names(m_quiet)) == []
+
+    # Alter Messlauf ohne width_mhz, utilization, noise -> kein Fehler
+    m_old = {"timestamp": "2026-10-01T08:00:00+00:00", "clients": [], "shellys": [],
+             "access_points": [_ap("Box", "02:00:00:00:40:01", "master", None, [
+                 {"name": "AP:2G:0", "bssid": "02:00:00:00:40:02", "band": "2.4", "channel": 6}])]}
+    eg = floor("eg", 0, devices=[Placement(id="a", key="ap:020000004001", kind="ap", label="Box", pos=(500, 1000))])
+    base = ev.evaluate_building(Project(floors=[eg]), m_old)
+    assert not any("Kanal" in x["text"] or "Rauschen" in x["text"] for x in base["findings"])
+
+
+def test_channel_findings_ordered_after_uplink_findings():
+    box = Placement(id="a", key="ap:020000005001", kind="ap", label="Box", pos=(500, 1000))
+    rep = Placement(id="b", key="ap:020000005011", kind="ap", label="Rep", pos=(700, 1000))
+    eg = floor("eg", 0, devices=[box, rep])
+    m = {"timestamp": "2026-12-21T08:00:00+00:00", "clients": [], "shellys": [],
+         "access_points": [
+             _ap("Box", "02:00:00:00:50:01", "master", None, [
+                 {"name": "AP:2G:0", "bssid": "02:00:00:00:50:02", "band": "2.4", "channel": 3}]),
+             _ap("Rep", "02:00:00:00:50:11", "slave", "WLAN", [
+                 {"name": "AP:2G:0", "bssid": "02:00:00:00:50:12", "band": "2.4", "channel": 3}],
+                 uplink_position={"2.4": "too_close"}),
+         ],
+         "mesh_links": [{"from": "02:00:00:00:50:01", "to": "02:00:00:00:50:11", "band": "2.4", "rssi": -30}]}
+    texts = [x["text"] for x in ev.evaluate_building(Project(floors=[eg]), m)["findings"]]
+    i_up = next(i for i, t in enumerate(texts) if "zu nah" in t)
+    i_ch = next(i for i, t in enumerate(texts) if "Kanal 3" in t)
+    assert i_up < i_ch
+
+
+def test_roaming_summary_finding():
+    box = Placement(id="a", key="ap:020000006001", kind="ap", label="Box", pos=(500, 1000))
+    rep = Placement(id="b", key="ap:020000006011", kind="ap", label="Rep", pos=(1200, 1000))
+
+    def build(n_sticky: int):
+        eg_devs = [box, rep]
+        og_devs = []
+        shellys = []
+        for i in range(n_sticky):
+            mac = f"0200000061{i:02x}"
+            shellys.append({"ip": "192.168.178.50", "id": f"shellyplus1-{mac}", "gen": 2, "model": "S",
+                            "app": "Plus1", "fw": "1",
+                            "status": {"rssi": -78, "bssid": "02:00:00:00:60:02"},
+                            "scan": [{"bssid": "02:00:00:00:60:12", "rssi": -65}]})
+            pl = Placement(id=f"s{i}", key=f"shelly:{mac}", kind="shelly", label=f"S{i}", pos=(800 + i * 50, 1000))
+            (og_devs if i == 2 else eg_devs).append(pl)
+        eg = floor("eg", 0, devices=eg_devs)
+        og = floor("og", 1, devices=og_devs, ref="eg")
+        m = {"timestamp": "2026-12-21T08:00:00+00:00", "clients": [], "shellys": shellys,
+             "access_points": [
+                 _ap("Box", "02:00:00:00:60:01", "master", None, [
+                     {"name": "AP:2G:0", "bssid": "02:00:00:00:60:02", "band": "2.4", "channel": 1}]),
+                 _ap("Rep", "02:00:00:00:60:11", "slave", "LAN", [
+                     {"name": "AP:2G:0", "bssid": "02:00:00:00:60:12", "band": "2.4", "channel": 6}]),
+             ]}
+        return ev.evaluate_building(Project(floors=[eg, og]), m)["findings"]
+
+    assert not any("Roaming:" in f["text"] for f in build(2))
+    roam = [f for f in build(3) if "Roaming:" in f["text"]]
+    assert len(roam) == 1 and roam[0]["level"] == "warn"
+    assert "3 Shellys" in roam[0]["text"] and "−70 dBm" in roam[0]["text"] and "nichts um" in roam[0]["text"]
+
+
+def test_band_coverage_finding():
+    def run_case(offset_5: float, with_5: bool = True):
+        ap = Placement(id="a", key="ap:020000007001", kind="ap", label="Box", pos=(1000, 1000))
+        eg = square(1.0)
+        eg.devices = [ap]
+        cells = [{"name": "AP:2G:0", "bssid": "02:00:00:00:70:02", "band": "2.4", "channel": 1}]
+        if with_5:
+            cells.append({"name": "AP:5G:0", "bssid": "02:00:00:00:70:03", "band": "5", "channel": 36})
+        # Über Messpunkte wird 5-GHz-Sendeleistung gezielt gesteuert
+        if with_5:
+            eg.survey = [
+                SurveyPoint(id=f"s{i}", pos=(1000 + dx * PPM, 1000),
+                            aps={"ap:020000007001": {"2.4": -40 - round(20 * math.log10(dx)),
+                                                     "5": round(-40 + offset_5 - 20 * math.log10(dx))}})
+                for i, dx in enumerate((2, 3, 4))
+            ]
+        m = {"timestamp": "2026-12-21T08:00:00+00:00", "clients": [], "shellys": [],
+             "access_points": [_ap("Box", "02:00:00:00:70:01", "master", None, cells)]}
+        p = Project(floors=[eg])
+        return ev.evaluate_floor(p, eg, m)
+
+    # 2,4 GHz gut/ausreichend >= 80 %, 5 GHz < 50 % -> Hinweis
+    res_low = run_case(offset_5=-22.0)
+    assert res_low["coverage"]["ausreichend"] >= 80 and res_low["coverage5"]["ausreichend"] < 50
+    hits = [f for f in res_low["findings"] if f["text"].startswith("5 GHz:")]
+    assert len(hits) == 1 and hits[0]["level"] == "info"
+
+    # 5 GHz >= 50 % -> kein Hinweis
+    res_ok = run_case(offset_5=-5.0)
+    assert res_ok["coverage5"]["ausreichend"] >= 50
+    assert not any(f["text"].startswith("5 GHz:") for f in res_ok["findings"])
+
+    # Nur 2,4-GHz-Karte -> kein Hinweis
+    res_no5 = run_case(offset_5=-22.0, with_5=False)
+    assert res_no5["coverage5"] is None
+    assert not any(f["text"].startswith("5 GHz:") for f in res_no5["findings"])
+
+    # 2,4 GHz < 80 % -> kein Hinweis
+    ap_weak = Placement(id="a", key="ap:020000007001", kind="ap", label="Box", pos=(1000, 1000))
+    eg_weak = square(1.0)
+    eg_weak.devices = [ap_weak]
+    eg_weak.survey = [
+        SurveyPoint(id=f"w{i}", pos=(1000 + dx * PPM, 1000),
+                    aps={"ap:020000007001": {"2.4": -68 - round(20 * math.log10(dx)),
+                                             "5": -80 - round(20 * math.log10(dx))}})
+        for i, dx in enumerate((2, 3, 4))
+    ]
+    m_weak = {"timestamp": "2026-12-21T08:00:00+00:00", "clients": [], "shellys": [],
+              "access_points": [_ap("Box", "02:00:00:00:70:01", "master", None, [
+                  {"name": "AP:2G:0", "bssid": "02:00:00:00:70:02", "band": "2.4", "channel": 1},
+                  {"name": "AP:5G:0", "bssid": "02:00:00:00:70:03", "band": "5", "channel": 36}])]}
+    res_weak = ev.evaluate_floor(Project(floors=[eg_weak]), eg_weak, m_weak)
+    assert res_weak["coverage"]["ausreichend"] < 80
+    assert not any(f["text"].startswith("5 GHz:") for f in res_weak["findings"])

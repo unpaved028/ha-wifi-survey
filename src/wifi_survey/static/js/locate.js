@@ -6,6 +6,7 @@
 import { api } from './api.js';
 import { el, Viewport, isTyping } from './viewport.js';
 import * as G from './geom.js';
+import { locale, num, t } from './i18n.js';
 import { section, div, button, makeInteractive, friendlyError } from './plans.js';
 
 const TAP_PX = 10;               // weiter bewegt: Verschieben statt Antippen
@@ -15,21 +16,21 @@ const VIOLET = 'var(--locate-violet)';
 const FOUND = 'var(--locate-found)';
 
 const TEXTS = {
-  noScaleTitle: 'Gerät suchen',
-  noScaleNoFloors: 'Noch kein Stockwerk angelegt. Lege unter „Pläne“ ein Stockwerk an und setze einen Maßstab.',
-  noScaleHint: 'Zum Suchen braucht mindestens ein Stockwerk einen Maßstab, Wände und platzierte Zugangspunkte.',
-  openPlans: 'Zu den Plänen',
-  openFloor: (name) => `„${name}“ öffnen`,
-  fritzPrefix: (msg) => `FRITZ!Box nicht erreichbar: ${msg}`,
-  fritzHint: 'Ohne FRITZ!Box-Zugang werden nur die Geräte aus dem letzten Messlauf gezeigt.',
-  noDevicesFilter: 'Kein passendes Gerät im Filter.',
-  noDevicesEmpty: 'Keine Geräte gefunden. Starte einen Messlauf oder aktualisiere die Liste.',
+  noScaleTitle: t('Gerät suchen'),
+  noScaleNoFloors: t('Noch kein Stockwerk angelegt. Lege unter „Pläne“ ein Stockwerk an und setze einen Maßstab.'),
+  noScaleHint: t('Zum Suchen braucht mindestens ein Stockwerk einen Maßstab, Wände und platzierte Zugangspunkte.'),
+  openPlans: t('Zu den Plänen'),
+  openFloor: (name) => t('„{name}“ öffnen', { name }),
+  fritzPrefix: (msg) => t('FRITZ!Box nicht erreichbar: {msg}', { msg }),
+  fritzHint: t('Ohne FRITZ!Box-Zugang werden nur die Geräte aus dem letzten Messlauf gezeigt.'),
+  noDevicesFilter: t('Kein passendes Gerät im Filter.'),
+  noDevicesEmpty: t('Keine Geräte gefunden. Starte einen Messlauf oder aktualisiere die Liste.'),
 };
 
-const bandLabel = (b) => (b === '2.4' ? '2,4' : b || '?');
+const bandLabel = (b) => (b === '2.4' ? num(2.4) : b || '?');
 const when = (iso) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 };
 const toM = (f, p) => {        // Bildpixel -> Gebäude (m), wie evaluate.Building.to_m
   const q = G.rotate([p[0] / f.scale.px_per_m, p[1] / f.scale.px_per_m], f.transform.rot_deg);
@@ -71,9 +72,9 @@ export class LocateView {
     // Antippen in 2D (Fundort oder Raumauswahl): Finger kaum bewegt; Verschieben und Zoomen übernimmt der Viewport
     this.onPointerDown = (e) => { this.tap = e.isPrimary ? { x: e.clientX, y: e.clientY, multi: false } : { ...this.tap, multi: true }; };
     this.onPointerUp = (e) => {
-      const t = this.tap;
+      const tt = this.tap;
       this.tap = null;
-      if (!t || t.multi || !e.isPrimary || Math.hypot(e.clientX - t.x, e.clientY - t.y) > TAP_PX) return;
+      if (!tt || tt.multi || !e.isPrimary || Math.hypot(e.clientX - tt.x, e.clientY - tt.y) > TAP_PX) return;
       const w = this.vp.toWorld(e.clientX, e.clientY);
       if (this.marking) {
         this.foundPos = w.map((v) => Math.round(v * 10) / 10);
@@ -160,10 +161,10 @@ export class LocateView {
       this.floor = this.floors.find((f) => f.id === this.floor.id);
       this.marking = false;
       this.foundPos = null;
-      const dist = fp.error_m != null ? `${G.fmt(fp.error_m, 1)} m von der wahrscheinlichsten Stelle, ` : '';
-      const region = fp.in_region ? 'im wahrscheinlichen Bereich' : 'außerhalb des wahrscheinlichen Bereichs';
-      const scan = fp.survey_point ? ' Der Scan des Handys zählt dort als Messpunkt.' : '';
-      ctx.toast(`Fundort gespeichert: ${dist}${region}. Danke – er fließt in die Eichung ein.${scan}`, 'ok');
+      const dist = fp.error_m != null ? t('{error_m} m von der wahrscheinlichsten Stelle, ', { error_m: G.fmt(fp.error_m, 1) }) : '';
+      const region = fp.in_region ? t('im wahrscheinlichen Bereich') : t('außerhalb des wahrscheinlichen Bereichs');
+      const scan = fp.survey_point ? t(' Der Scan des Handys zählt dort als Messpunkt.') : '';
+      ctx.toast(t('Fundort gespeichert: {dist}{region}. Danke – er fließt in die Eichung ein.{scan}', { dist, region, scan }), 'ok');
       this.build2d();
       this.updateHint();
       this.renderStage();
@@ -178,7 +179,7 @@ export class LocateView {
   }
 
   async deleteFound(floor, fp) {
-    if (!confirm(`Fundort von „${fp.label || fp.device}“ löschen?`)) return;
+    if (!confirm(t('Fundort von „{fp}“ löschen?', { fp: fp.label || fp.device }))) return;
     try {
       await api.deleteFound(floor.id, fp.id);
       await this.ctx.refreshProject();
@@ -213,16 +214,16 @@ export class LocateView {
       return;
     }
     if (this.result) this.renderResult(p);     // Ergebnis zuerst: auf dem Handy sofort ohne Scrollen sichtbar
-    const s = section(p, 'Gerät suchen');
+    const s = section(p, t('Gerät suchen'));
     if (this.busy === 'locate' && this.device && !this.result) {
-      div(s, 'muted', `Suche „${this.device.label}“ …`);
+      div(s, 'muted', t('Suche „{label}“ …', { label: this.device.label }));
     }
     const row = div(s, 'row');
-    const refresh = button(row, this.busy === 'list' ? 'Frage FRITZ!Box …' : 'Liste aktualisieren', () => this.loadDevices(true));
+    const refresh = button(row, this.busy === 'list' ? t('Frage FRITZ!Box …') : t('Liste aktualisieren'), () => this.loadDevices(true));
     refresh.disabled = !!this.busy;
     if (this.list) {
-      const src = this.list.source === 'live' ? `Stand ${when(this.list.measured_at)} (FRITZ!Box)`
-        : this.list.source === 'beispiel' ? 'Geräte des Beispielhauses' : `Stand des Messlaufs vom ${when(this.list.measured_at)}`;
+      const src = this.list.source === 'live' ? t('Stand {measured_at} (FRITZ!Box)', { measured_at: when(this.list.measured_at) })
+        : this.list.source === 'beispiel' ? t('Geräte des Beispielhauses') : t('Stand des Messlaufs vom {measured_at}', { measured_at: when(this.list.measured_at) });
       div(s, 'small muted', src);
       if (this.list.error) {
         const box = div(s, 'small callout');
@@ -232,19 +233,17 @@ export class LocateView {
     }
     this.renderList(p);
     this.renderFound(p);
-    div(section(p, 'So funktioniert die Suche'), 'small muted', 'Die FRITZ!Box weiß, an welchem Zugangspunkt ein Gerät hängt und wie stark er es empfängt. '
-      + 'Daraus schätzt die App, in welchen Räumen es am ehesten liegt. Genauer wird es mit „findbar“: '
-      + 'Ein Android-Handy mit der App meldet im Ruhen alle Zugangspunkte (Ansicht „Messen“).');
+    div(section(p, t('So funktioniert die Suche')), 'small muted', t('Die FRITZ!Box weiß, an welchem Zugangspunkt ein Gerät hängt und wie stark er es empfängt. Daraus schätzt die App, in welchen Räumen es am ehesten liegt. Genauer wird es mit „findbar“: Ein Android-Handy mit der App meldet im Ruhen alle Zugangspunkte (Ansicht „Messen“).'));
     p.scrollTop = this.toTop ? 0 : scroll;
     this.toTop = false;
   }
 
   renderList(p) {
     if (!this.list) return;
-    const s = section(p, this.result ? 'Anderes Gerät' : 'Geräte im WLAN');
+    const s = section(p, this.result ? t('Anderes Gerät') : t('Geräte im WLAN'));
     const input = document.createElement('input');
     input.type = 'search';
-    input.placeholder = 'Gerät filtern (Name, Zugangspunkt)';
+    input.placeholder = t('Gerät filtern (Name, Zugangspunkt)');
     input.value = this.filter;
     input.addEventListener('input', () => {
       this.filter = input.value;
@@ -266,8 +265,7 @@ export class LocateView {
       const item = div(list, `device-item${this.device?.key === d.key ? ' selected' : ''}`);
       item.dataset.dev = d.key;
       div(item, 'title', d.label);
-      div(item, 'small muted', `an ${d.ap_label} · ${bandLabel(d.band)} GHz · ${d.rssi} dBm${d.placed ? ` · platziert: ${d.placed}` : ''}`
-        + `${d.findable ? ` · findbar, gemeldet ${when(d.findable.t)} (${Object.keys(d.findable.aps || {}).length} Zugangspunkte)` : ''}`);
+      div(item, 'small muted', t('an {ap_label} · {band} GHz · {rssi} dBm{d}{d2}', { ap_label: d.ap_label, band: bandLabel(d.band), rssi: d.rssi, d: d.placed ? t(' · platziert: {placed}', { placed: d.placed }) : '', d2: d.findable ? t(' · findbar, gemeldet {findable} ({keys} Zugangspunkte)', { findable: when(d.findable.t), keys: Object.keys(d.findable.aps || {}).length }) : '' }));
       const searchDev = () => { if (!this.busy) this.search(d); };
       item.addEventListener('click', searchDev);
       makeInteractive(item, searchDev);
@@ -276,10 +274,10 @@ export class LocateView {
 
   renderResult(p) {
     const r = this.result;
-    const s = section(p, `Wo ist „${this.device.label}“?`);
-    if (this.busy === 'locate') div(s, 'muted', 'Rechne …');
+    const s = section(p, t('Wo ist „{label}“?', { label: this.device.label }));
+    if (this.busy === 'locate') div(s, 'muted', t('Rechne …'));
     if (r.rooms?.length) {
-      div(s, 'room-rank-head', 'Wo zuerst nachsehen:');
+      div(s, 'room-rank-head', t('Wo zuerst nachsehen:'));
       const ol = document.createElement('ol');
       ol.className = 'room-rank';
       r.rooms.slice(0, 5).forEach((rm, idx) => {
@@ -313,17 +311,17 @@ export class LocateView {
       s.appendChild(ol);
     }
     const views = div(s, 'row');
-    const b3 = button(views, '3D-Ansicht', () => { this.mode = '3d'; this.marking = false; this.show(); this.renderPanel(); });
-    const b2 = button(views, 'Stockwerk', () => { this.mode = '2d'; this.show(); this.renderPanel(); });
+    const b3 = button(views, t('3D-Ansicht'), () => { this.mode = '3d'; this.marking = false; this.show(); this.renderPanel(); });
+    const b2 = button(views, t('Stockwerk'), () => { this.mode = '2d'; this.show(); this.renderPanel(); });
     (this.mode === '3d' ? b3 : b2).classList.add('active');
     b3.setAttribute('aria-pressed', String(this.mode === '3d'));
     b2.setAttribute('aria-pressed', String(this.mode !== '3d'));
     if (this.mode === '3d') {
-      const rBtn = button(views, 'Drehung zurücksetzen', () => this.reset3d());
-      rBtn.title = 'Standard-Blickwinkel wiederherstellen (Taste F)';
+      const rBtn = button(views, t('Drehung zurücksetzen'), () => this.reset3d());
+      rBtn.title = t('Standard-Blickwinkel wiederherstellen (Taste F)');
     }
     if (!this.marking) {
-      const f = button(s, 'Gefunden – Fundort antippen', () => {
+      const f = button(s, t('Gefunden – Fundort antippen'), () => {
         this.marking = true;
         this.foundPos = null;
         this.mode = '2d';
@@ -332,12 +330,12 @@ export class LocateView {
       });
       f.classList.add('primary');
     } else {
-      div(s, 'callout', `Tippe auf die Stelle, an der „${this.device.label}“ lag. Das Stockwerk wählst du in der Tabelle darunter.`);
+      div(s, 'callout', t('Tippe auf die Stelle, an der „{label}“ lag. Das Stockwerk wählst du in der Tabelle darunter.', { label: this.device.label }));
       const row = div(s, 'row');
-      const ok = button(row, 'Fundort speichern', () => this.saveFound());
+      const ok = button(row, t('Fundort speichern'), () => this.saveFound());
       ok.classList.add('primary');
       ok.disabled = !this.foundPos;
-      button(row, 'Abbrechen', () => { this.marking = false; this.foundPos = null; this.updateHint(); this.renderOverlay(); this.renderPanel(); });
+      button(row, t('Abbrechen'), () => { this.marking = false; this.foundPos = null; this.updateHint(); this.renderOverlay(); this.renderPanel(); });
     }
     const tbl = document.createElement('table');
     tbl.className = 'mini share-table';
@@ -360,24 +358,21 @@ export class LocateView {
       makeInteractive(tr, pickFloor, null);
     }
     s.appendChild(tbl);
-    const at = r.source === 'live' ? `abgefragt ${when(r.reading.measured_at)}` : `aus dem Messlauf vom ${when(r.reading.measured_at)}`;
-    div(s, 'small', `${r.reading.rssi} dBm an ${this.device.ap_label} (${bandLabel(r.reading.band)} GHz, ${at}). `
-      + `Wahrscheinlicher Bereich (${Math.round(r.region_mass * 100)} %): etwa ${G.fmt(r.area_m2, 0)} m².`);
+    const at = r.source === 'live' ? t('abgefragt {measured_at}', { measured_at: when(r.reading.measured_at) }) : t('aus dem Messlauf vom {measured_at}', { measured_at: when(r.reading.measured_at) });
+    div(s, 'small', t('{rssi} dBm an {ap_label} ({band} GHz, {at}). Wahrscheinlicher Bereich ({region_mass} %): etwa {area_m2} m².', { rssi: r.reading.rssi, ap_label: this.device.ap_label, band: bandLabel(r.reading.band), at, region_mass: Math.round(r.region_mass * 100), area_m2: G.fmt(r.area_m2, 0) }));
     if (r.source === 'beispiel') {
-      div(s, 'small muted', 'Beispielhaus: Die Werte stammen aus dem erzeugten Messlauf, die Geräte liegen dort, wo das Beispiel sie hinlegt.');
+      div(s, 'small muted', t('Beispielhaus: Die Werte stammen aus dem erzeugten Messlauf, die Geräte liegen dort, wo das Beispiel sie hinlegt.'));
     } else if (r.source !== 'live') {
-      div(s, 'small callout', 'Kein aktueller Wert der FRITZ!Box: Ein Fundort passt nur dazu, wenn das Gerät seit dem Messlauf dort lag.');
+      div(s, 'small callout', t('Kein aktueller Wert der FRITZ!Box: Ein Fundort passt nur dazu, wenn das Gerät seit dem Messlauf dort lag.'));
     } else if (r.previous?.unchanged) {
-      div(s, 'small callout', `Gleicher Wert wie beim letzten Fundort (${when(r.previous.t)}, ${r.previous.floor}). `
-        + 'Ruhende Geräte erneuert die FRITZ!Box nur alle paar Minuten. Wurde das Gerät umgelegt: ein paar Minuten warten und neu suchen.');
+      div(s, 'small callout', t('Gleicher Wert wie beim letzten Fundort ({previous}, {floor}). Ruhende Geräte erneuert die FRITZ!Box nur alle paar Minuten. Wurde das Gerät umgelegt: ein paar Minuten warten und neu suchen.', { previous: when(r.previous.t), floor: r.previous.floor }));
     }
     this.renderBasis(s, r);
-    if (r.skipped.length) div(s, 'small muted', `Nicht berücksichtigt: ${r.skipped.join(', ')} (nicht ausgerichtet oder ohne Auswertung).`);
+    if (r.skipped.length) div(s, 'small muted', t('Nicht berücksichtigt: {skipped} (nicht ausgerichtet oder ohne Auswertung).', { skipped: r.skipped.join(', ') }));
     const band5 = r.reading.band === '5' || r.reading.band === '6';
     div(s, 'small muted', r.basis === 'scan'
-      ? `Unsicherheit etwa ±${G.fmt(r.sigma_db, 0)} dB je Wert; gemeinsam schwächere Werte (Handy zugedeckt) verschieben die Schätzung kaum.`
-      : `Unsicherheit etwa ±${G.fmt(r.sigma_db, 0)} dB${band5 ? ' (5 GHz kennt das Modell nur als Abschlag)' : ''}, `
-        + 'deshalb ein Bereich statt eines Punkts. Jeder gemeldete Fundort macht die Schätzung genauer.');
+      ? t('Unsicherheit etwa ±{sigma_db} dB je Wert; gemeinsam schwächere Werte (Handy zugedeckt) verschieben die Schätzung kaum.', { sigma_db: G.fmt(r.sigma_db, 0) })
+      : t('Unsicherheit etwa ±{sigma_db} dB{band5}, deshalb ein Bereich statt eines Punkts. Jeder gemeldete Fundort macht die Schätzung genauer.', { sigma_db: G.fmt(r.sigma_db, 0), band5: band5 ? t(' (5 GHz kennt das Modell nur als Abschlag)') : '' }));
   }
 
   // Womit gerechnet wurde: eigener Scan des Handys („findbar“) oder der eine Wert der FRITZ!Box
@@ -385,15 +380,15 @@ export class LocateView {
     const f = r.findable;
     const list = f ? this.scanList(f.aps) : '';
     if (r.basis === 'scan') {
-      const still = f.still_s ? `, ruhte da seit ${Math.round(f.still_s / 60)} min` : '';
-      div(s, 'small', `Grundlage: Scan des Handys von ${when(f.t)} (${r.scan.n} Werte${still}) – alle Zugangspunkte, nicht nur der eine.`);
-      div(s, 'small muted', `Gemeldet: ${list}`);
-      button(s, 'Nur mit dem Wert der FRITZ!Box rechnen', () => this.search(this.device, 'fritzbox'));
+      const still = f.still_s ? t(', ruhte da seit {still_s} min', { still_s: Math.round(f.still_s / 60) }) : '';
+      div(s, 'small', t('Grundlage: Scan des Handys von {f} ({n} Werte{still}) – alle Zugangspunkte, nicht nur der eine.', { f: when(f.t), n: r.scan.n, still }));
+      div(s, 'small muted', t('Gemeldet: {list}', { list }));
+      button(s, t('Nur mit dem Wert der FRITZ!Box rechnen'), () => this.search(this.device, 'fritzbox'));
     } else if (f?.usable) {
-      div(s, 'small muted', `Es gibt einen Scan des Handys von ${when(f.t)}: ${list}`);
-      button(s, 'Mit dem Scan des Handys rechnen', () => this.search(this.device, 'auto'));
+      div(s, 'small muted', t('Es gibt einen Scan des Handys von {f}: {list}', { f: when(f.t), list }));
+      button(s, t('Mit dem Scan des Handys rechnen'), () => this.search(this.device, 'auto'));
     } else if (f) {
-      div(s, 'small callout', `Scan des Handys von ${when(f.t)} nicht genutzt: ${f.why}${list ? ` Gemeldet: ${list}` : ''}`);
+      div(s, 'small callout', t('Scan des Handys von {f} nicht genutzt: {why}{list}', { f: when(f.t), why: f.why, list: list ? t(' Gemeldet: {list}', { list }) : '' }));
     }
   }
 
@@ -408,7 +403,7 @@ export class LocateView {
   renderFound(p) {
     const all = this.floors.flatMap((f) => (f.found || []).map((fp) => ({ f, fp })));
     if (!all.length) return;
-    const s = section(p, 'Fundorte');
+    const s = section(p, t('Fundorte'));
     const inRegion = all.filter(({ fp }) => fp.in_region).length;
     const ranked = all.filter(({ fp }) => fp.room_rank != null);
     const top1 = ranked.filter(({ fp }) => fp.room_rank === 1).length;
@@ -416,27 +411,27 @@ export class LocateView {
     const summary = div(s, 'found-summary');
     if (ranked.length) {
       const main = div(summary, 'found-summary-main');
-      main.append('Raum-Trefferquote: ');
+      main.append(t('Raum-Trefferquote: '));
       const b1 = document.createElement('strong');
-      b1.textContent = `${top1} von ${ranked.length}`;
-      main.append(b1, ' direkt im 1. Raum');
+      b1.textContent = t('{top1} von {n}', { top1, n: ranked.length });
+      main.append(b1, t(' direkt im 1. Raum'));
       if (ranked.length > 1 || top2 > top1) {
         const b2 = document.createElement('strong');
-        b2.textContent = `${top2} von ${ranked.length} (${Math.round((top2 / ranked.length) * 100)} %)`;
-        main.append(' · ', b2, ' in den ersten 2 Räumen');
+        b2.textContent = t('{top2} von {n} ({ranked} %)', { top2, n: ranked.length, ranked: Math.round((top2 / ranked.length) * 100) });
+        main.append(' · ', b2, t(' in den ersten 2 Räumen'));
       }
-      div(summary, 'small muted', `${inRegion} von ${all.length} im 50-%-Bereich · Jeder gemeldete Fundort eicht das Modell mit.`);
+      div(summary, 'small muted', t('{inRegion} von {n} im 50-%-Bereich · Jeder gemeldete Fundort eicht das Modell mit.', { inRegion, n: all.length }));
     } else {
       const main = div(summary, 'found-summary-main');
       const b = document.createElement('strong');
-      b.textContent = `${inRegion} von ${all.length}`;
-      main.append(b, ' im 50-%-Bereich');
-      div(summary, 'small muted', 'Jeder gemeldete Fundort eicht das Modell mit.');
+      b.textContent = t('{inRegion} von {n}', { inRegion, n: all.length });
+      main.append(b, t(' im 50-%-Bereich'));
+      div(summary, 'small muted', t('Jeder gemeldete Fundort eicht das Modell mit.'));
     }
     const tbl = document.createElement('table');
     tbl.className = 'mini tight found-table';
     const head = tbl.createTHead().insertRow();
-    for (const h of ['Gerät', 'Stockwerk', 'Treffer', '']) head.insertCell().textContent = h;
+    for (const h of [t('Gerät'), t('Stockwerk'), t('Treffer'), '']) head.insertCell().textContent = h;
     const tbody = tbl.createTBody();
     for (const { f, fp } of all.sort((a, b) => b.fp.t.localeCompare(a.fp.t))) {
       const tr = tbody.insertRow();
@@ -453,7 +448,7 @@ export class LocateView {
         div(hit, `badge ${cls}`, `${prefix}${fp.room_rank}. Raum`);
       }
       const detail = div(hit, 'found-hit-detail');
-      detail.textContent = fp.in_region ? '✓ 50-%-Bereich' : '○ außerhalb';
+      detail.textContent = fp.in_region ? t('✓ 50-%-Bereich') : t('○ außerhalb');
       if (fp.error_m != null) {
         detail.append(' · ');
         const dist = document.createElement('span');
@@ -464,8 +459,8 @@ export class LocateView {
       const del = document.createElement('button');
       del.type = 'button';
       del.textContent = '✕';
-      del.title = 'Fundort löschen';
-      del.setAttribute('aria-label', `Fundort ${fp.label || fp.device || ''} löschen`.replace(/\s+/g, ' ').trim());
+      del.title = t('Fundort löschen');
+      del.setAttribute('aria-label', t('Fundort {fp} löschen', { fp: fp.label || fp.device || '' }).replace(/\s+/g, ' ').trim());
       del.className = 'danger';
       del.addEventListener('click', () => this.deleteFound(f, fp));
       tr.insertCell().appendChild(del);
@@ -486,10 +481,9 @@ export class LocateView {
 
   updateHint() {
     this.ctx.hint(this.mode === '3d'
-      ? 'Haus in 3D: Ziehen dreht die Ansicht, ein Klick auf ein Stockwerk öffnet es. Violett: wo das Gerät wahrscheinlich ist.'
-      : this.marking ? 'Fundort antippen. Mausrad oder zwei Finger zoomen, Ziehen verschiebt.'
-        : 'Violett: wo das Gerät wahrscheinlich ist (Linie: Bereich mit 50 % Wahrscheinlichkeit, Kreuz: wahrscheinlichste Stelle). '
-          + 'Gestrichelt: Räume mit ihrer Wahrscheinlichkeit (Klick wählt einen Raum).');
+      ? t('Haus in 3D: Ziehen dreht die Ansicht, ein Klick auf ein Stockwerk öffnet es. Violett: wo das Gerät wahrscheinlich ist.')
+      : this.marking ? t('Fundort antippen. Mausrad oder zwei Finger zoomen, Ziehen verschiebt.')
+        : t('Violett: wo das Gerät wahrscheinlich ist (Linie: Bereich mit 50 % Wahrscheinlichkeit, Kreuz: wahrscheinlichste Stelle). Gestrichelt: Räume mit ihrer Wahrscheinlichkeit (Klick wählt einen Raum).'));
   }
 
   setFloor(floor, show2d) {
@@ -598,19 +592,19 @@ export class LocateView {
     // Beschriftungen der Zugangspunkte und Fundorte überlappungsfrei platzieren
     for (const d of aps) {
       const own = d.key === apKey;
-      const t = el('text', { x: d.pos[0] + px(14), y: d.pos[1] + px(4), class: 'device-label', 'font-size': px(13) }, marks);
-      t.textContent = own ? `${d.label} (verbunden)` : d.label;
-      const tw = t.getComputedTextLength?.() || t.textContent.length * px(7.4);
+      const tt = el('text', { x: d.pos[0] + px(14), y: d.pos[1] + px(4), class: 'device-label', 'font-size': px(13) }, marks);
+      tt.textContent = own ? t('{label} (verbunden)', { label: d.label }) : d.label;
+      const tw = tt.getComputedTextLength?.() || tt.textContent.length * px(7.4);
       const ty = placeSideLabel(boxes, d.pos[0] + px(14), d.pos[1] + px(4), tw, px(15), px);
-      t.setAttribute('y', ty);
+      tt.setAttribute('y', ty);
     }
     if (this.vp.s >= 0.5) {
       for (const fp of this.floor.found || []) {
-        const t = el('text', { x: fp.pos[0] + px(11), y: fp.pos[1] + px(4), class: 'device-label', 'font-size': px(11) }, marks);
-        t.textContent = `✓ ${fp.label || ''}`;
-        const tw = t.getComputedTextLength?.() || t.textContent.length * px(6.5);
+        const tt = el('text', { x: fp.pos[0] + px(11), y: fp.pos[1] + px(4), class: 'device-label', 'font-size': px(11) }, marks);
+        tt.textContent = `✓ ${fp.label || ''}`;
+        const tw = tt.getComputedTextLength?.() || tt.textContent.length * px(6.5);
         const ty = placeSideLabel(boxes, fp.pos[0] + px(11), fp.pos[1] + px(4), tw, px(13), px);
-        t.setAttribute('y', ty);
+        tt.setAttribute('y', ty);
       }
     }
 
@@ -628,9 +622,9 @@ export class LocateView {
       const isCurrent = key === this.room;
       const g = el('g', { class: `room-label-group${isCurrent ? ' current' : ''}` }, marks);
       const pill = el('rect', { class: 'room-label-pill', rx: px(5), ry: px(5) }, g);
-      const t = el('text', { x: 0, y: 0, class: 'room-label', 'font-size': px(12.5) }, g);
-      t.textContent = `${rm.name} · ${rm.share} %`;
-      const tw = t.getComputedTextLength?.() || t.textContent.length * px(7.4);
+      const tt = el('text', { x: 0, y: 0, class: 'room-label', 'font-size': px(12.5) }, g);
+      tt.textContent = `${rm.name} · ${rm.share} %`;
+      const tw = tt.getComputedTextLength?.() || tt.textContent.length * px(7.4);
       const w = tw + px(14);
       const h = px(20);
       const [cx, cy] = G.placeRoomLabel(boxes, rm, w, h, px);
@@ -638,8 +632,8 @@ export class LocateView {
       pill.setAttribute('y', cy - h / 2);
       pill.setAttribute('width', w);
       pill.setAttribute('height', h);
-      t.setAttribute('x', cx);
-      t.setAttribute('y', cy);
+      tt.setAttribute('x', cx);
+      tt.setAttribute('y', cy);
       if (isCurrent) currentLabel = g;
     }
     if (currentLabel) marks.appendChild(currentLabel);
@@ -718,14 +712,14 @@ export class LocateView {
     const best = this.result?.best.floor_id;
     for (const { f, b } of items) {
       const k = S / f.scale.px_per_m;        // CSS-px je Bildpixel
-      const t = f.transform;
+      const tt = f.transform;
       const z = (f.level - (lo + hi) / 2) * dz;
       const plate = document.createElement('div');
       plate.className = `floor3d${f.id === best ? ' best' : ''}`;
       plate.dataset.floor = f.id;
       plate.style.width = `${b.w}px`;
       plate.style.height = `${b.h}px`;
-      plate.style.transform = `translate3d(${(t.dx_m - cx) * S}px, ${(t.dy_m - cy) * S}px, ${z}px) rotate(${t.rot_deg}deg) scale(${k}) translate(${b.x}px, ${b.y}px)`;
+      plate.style.transform = `translate3d(${(tt.dx_m - cx) * S}px, ${(tt.dy_m - cy) * S}px, ${z}px) rotate(${tt.rot_deg}deg) scale(${k}) translate(${b.x}px, ${b.y}px)`;
       const inner = document.createElement('div');
       inner.className = 'floor3d-inner';
       inner.style.transform = `translate(${-b.x}px, ${-b.y}px)`;

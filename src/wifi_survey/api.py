@@ -18,13 +18,14 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
-from . import __version__, haapp
+from . import __version__, access, haapp, mesh_api
 from . import catalog as catalog_io
 from . import demo as demo_io
 from . import evaluate as evaluate_io
 from . import findable as findable_io
 from . import fritz as fritz_io
 from . import locate as locate_io
+from . import mesh as mesh_io
 from . import plans as plan_io
 from . import progress as progress_io
 from . import rooms as rooms_io
@@ -111,13 +112,15 @@ def create_app(store: Store | None = None) -> FastAPI:
     store = store or Store(project_dir())
     data_root = store.root.parent          # neben dem Projekt: messungen/, findbar/
     app = FastAPI(title="wifi-survey", version=__version__, docs_url="/api/docs", openapi_url="/api/openapi.json")
-    app.add_middleware(LangMiddleware)
+    key = access.configured_key()
+    app.add_middleware(access.AccessMiddleware, key=key)
+    app.add_middleware(LangMiddleware)      # zuletzt hinzugefügt = außen: die Eingabeseite kennt schon die Sprache
 
     @app.get("/api/info")
     def info(request: Request) -> dict:
         """Version und Betriebsart; als HA-App die direkte Adresse im Heimnetz (für die Android-App)."""
         return {"version": __version__, "ha_app": in_ha_app(), "ingress": "x-ingress-path" in request.headers,
-                "direct_url": haapp.direct_url()}
+                "direct_url": haapp.direct_url(), "key_required": bool(key), "authorized": access.allowed(request.scope, key)}
 
     @app.get("/api/project/export")
     def project_export() -> FileResponse:
@@ -253,6 +256,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         meas_dir = store.root.parent / "messungen"
         meas_dir.mkdir(parents=True, exist_ok=True)
         (meas_dir / demo_io.measurement_name()).write_text(json.dumps(m, ensure_ascii=False))
+        mesh_io.save(store.root, demo_io.mesh_snapshot(store.load()))
         locate_state["snap"] = None
         return {"floors": [f.id for f in floors]}
 
@@ -268,6 +272,7 @@ def create_app(store: Store | None = None) -> FastAPI:
             store.floor_image(f.id).unlink(missing_ok=True)
         for f in (store.root.parent / "messungen").glob(f"*{demo_io.MEASUREMENT_SUFFIX}"):
             f.unlink()
+        mesh_io.path(store.root).unlink(missing_ok=True)
         with store.edit() as project:
             project.plans, project.floors, project.demo = [], [], False
         locate_state["snap"] = None
@@ -409,10 +414,11 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     # --- Räume (Entscheidung 0014) ------------------------------------------------------------
     def room_areas(project: Project) -> dict[str, str]:
-        """Bereich in Home Assistant je platziertem Shelly: daraus die Namen der Räume."""
+        """Bereich in Home Assistant je platziertem Shelly, Zigbee- und Thread-Gerät: daraus die Namen der Räume."""
         ha = catalog_io.ha_names()
-        return {d.key: (ha.get(d.key.split(":", 1)[1]) or {}).get("area", "")
-                for f in project.floors for d in f.devices if d.key.startswith("shelly:")}
+        mesh_area = {n["key"]: n["area"] for net in (mesh_io.load(store.root) or {}).get("networks", []) for n in net["nodes"]}
+        return {d.key: mesh_area.get(d.key, "") if d.kind == "mesh" else (ha.get(d.key.split(":", 1)[1]) or {}).get("area", "")
+                for f in project.floors for d in f.devices if d.kind == "mesh" or d.key.startswith("shelly:")}
 
     def floor_rooms(project: Project, floors: list[Floor]) -> dict[str, dict]:
         areas = room_areas(project)
@@ -450,9 +456,9 @@ def create_app(store: Store | None = None) -> FastAPI:
     def device_catalog() -> dict:
         """Geräte aus dem letzten Messlauf, mit Namen und Bereichen aus Home Assistant."""
         m = catalog_io.latest_measurement(store.root.parent / "messungen")
-        if m is None:
-            return {"measured_at": None, "devices": []}
-        return {"measured_at": m.get("timestamp"), "devices": catalog_io.build_catalog(m, catalog_io.ha_names())}
+        devices = catalog_io.build_catalog(m, catalog_io.ha_names()) if m else []
+        devices += mesh_io.catalog_items(mesh_io.load(store.root), {d["key"] for d in devices})     # Zigbee und Thread
+        return {"measured_at": m.get("timestamp") if m else None, "devices": devices}
 
     @app.put("/api/floors/{floor_id}/devices", response_model=Floor)
     def put_devices(floor_id: str, devices: list[Placement]) -> Floor:
@@ -517,7 +523,8 @@ def create_app(store: Store | None = None) -> FastAPI:
             item = {"id": f.id, "name": f.name, "level": f.level}
             try:
                 ev = evaluation_for(f.id)
-                item.update(coverage=ev["coverage"], shares=ev["shares"], coverage5=ev["coverage5"], shares5=ev["shares5"])
+                item.update(coverage=ev["coverage"], shares=ev["shares"], coverage5=ev["coverage5"], shares5=ev["shares5"],
+                            coverage6=ev["coverage6"], shares6=ev["shares6"])
             except HTTPException as e:
                 item["error"] = e.detail
             floors.append(item)
@@ -556,7 +563,7 @@ def create_app(store: Store | None = None) -> FastAPI:
             sc = scene(req.band)
             if not sc.aps:
                 raise HTTPException(409, tr("Es ist noch kein Zugangspunkt platziert.") if req.band == "2.4"
-                                    else tr("Kein Zugangspunkt sendet auf 5 GHz."))
+                                    else tr("Kein Zugangspunkt sendet auf {band} GHz.", band=req.band))
             return sc.recommend(req.movable, req.add)
 
     # --- Gerät suchen (Entscheidung 0009) ---------------------------------------------------
@@ -811,12 +818,12 @@ def create_app(store: Store | None = None) -> FastAPI:
         """Messwerte je Gerät, Modell, Abdeckung und Hinweise für ein Stockwerk."""
         ev = evaluation_for(floor_id)
         return {**{k: v for k, v in ev.items() if not k.startswith("_")}, "maps": sorted(ev["_maps"]),
-                "maps5": sorted(ev["_maps5"])}
+                "maps5": sorted(ev["_maps5"]), "maps6": sorted(ev["_maps6"])}
 
     @app.get("/api/floors/{floor_id}/evaluation/heatmap.png")
     def evaluation_heatmap(floor_id: str, ap: str = "best", band: str = "2.4") -> Response:
         ev = evaluation_for(floor_id)
-        maps = ev["_maps5"] if band == "5" else ev["_maps"]
+        maps = {"5": ev["_maps5"], "6": ev["_maps6"]}.get(band, ev["_maps"])
         if ap not in maps:
             raise HTTPException(404, tr("Für diesen Zugangspunkt gibt es keine Karte"))
         return Response(evaluate_io.heatmap_png(maps[ap]), media_type="image/png", headers={"Cache-Control": "no-cache"})
@@ -876,13 +883,15 @@ def create_app(store: Store | None = None) -> FastAPI:
         stats = {**result.stats, "hatch_direction": result.hatch_direction, "skipped_covered": len(new_walls) - len(fresh)}
         return DetectResponse(floor=floor, added=len(fresh), removed=before - len(kept), stats=stats)
 
+    mesh_api.register(app, store)
+
     @app.middleware("http")
     async def revalidate_app_files(request, call_next):
         # Browser sollen JS/CSS/HTML bei jedem Laden prüfen (304, wenn unverändert),
         # sonst bleiben nach Updates alte Stände im Zwischenspeicher hängen
         response = await call_next(request)
         if not request.url.path.startswith("/api/"):
-            response.headers["Cache-Control"] = "no-cache"
+            response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
     if STATIC_DIR.exists():

@@ -105,7 +105,7 @@ class Placement(BaseModel):
     id: str
     # stabiler Schlüssel aus dem Gerätekatalog, z. B. "shelly:021901898fdc"; eigene Geräte ohne Messlauf: "manual:<id>"
     key: str = Field(min_length=3, max_length=80)
-    kind: Literal["ap", "shelly", "client", "other"] = "other"
+    kind: Literal["ap", "shelly", "client", "mesh", "other"] = "other"     # mesh: Zigbee oder Thread (Entscheidung 0020)
     label: str = Field(min_length=1, max_length=80)
     pos: Point
     # nur für eigene Zugangspunkte (Planung ohne Messlauf); sonst stehen Rolle und Anbindung im Messlauf
@@ -113,6 +113,7 @@ class Placement(BaseModel):
     uplink: Literal["WLAN", "LAN"] | None = None
     # eigene Zugangspunkte: zugeordnete Netze (BSSID, 12 Hex-Zeichen) für Rundgänge ohne FRITZ!Box
     bssids: list[str] = Field(default_factory=list, max_length=32)
+    six_ghz: bool = False      # eigener Zugangspunkt sendet auch auf 6 GHz (sonst sagt es der Messlauf)
 
 
 class SurveyPoint(BaseModel):
@@ -297,13 +298,13 @@ class SimulationRequest(BaseModel):
     moved: dict[str, SimPlace] = Field(default_factory=dict)
     off: list[str] = Field(default_factory=list)
     added: list[SimAdded] = Field(default_factory=list, max_length=5)
-    band: Literal["2.4", "5"] = "2.4"    # Modell und Zugangspunkte dieses Bands (Paket A1)
+    band: Literal["2.4", "5", "6"] = "2.4"    # Modell und Zugangspunkte dieses Bands (Paket A1)
 
 
 class RecommendRequest(BaseModel):
     movable: list[str] = Field(default_factory=list)   # Schlüssel der Zugangspunkte, die wandern dürfen
     add: int = Field(default=0, ge=0, le=2)            # so viele zusätzliche Repeater vorschlagen
-    band: Literal["2.4", "5"] = "2.4"                  # auf dieses Band optimieren (Paket A1)
+    band: Literal["2.4", "5", "6"] = "2.4"             # auf dieses Band optimieren (Paket A1)
 
 
 

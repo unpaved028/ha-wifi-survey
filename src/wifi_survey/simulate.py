@@ -35,7 +35,7 @@ REFINE_M = 0.8          # Feinsuche im Umkreis um den besten groben Punkt
 MIN_GAIN = 0.005        # kleinere Verbesserungen sind kein Grund, ein Gerät umzustellen
 MAX_ROUNDS = 3
 CACHE_SIZE = 300
-BANDS = ("2.4", "5")
+BANDS = ("2.4", "5", "6")
 
 
 def utility(rssi) -> np.ndarray:
@@ -77,9 +77,9 @@ class Scene:
         b = self.b = base["building"]
         model = base["model"]
         self.k24, self.c24 = model["k"], model["c"]     # Anbindung der Repeater: immer 2,4 GHz
-        mb = model["band5"] if band == "5" else model
+        mb = model if band == "2.4" else model[f"band{band}"]
         self.k, self.c = mb["k"], mb["c"]
-        has = model.get("has5", {}) if band == "5" else {}
+        has = {} if band == "2.4" else model.get(f"has{band}", {})
         ap_info = base["index"][1]
         self.floors = {f.id: f for f in b.floors if f.id in floor_evals}
         self.aps: dict[str, Ap] = {}
@@ -92,7 +92,7 @@ class Scene:
                                          (info.get("uplink") or {}).get("type") or d.uplink,
                                          model["p0"][d.key] if band != "2.4" else None)
         rep = [a for a in self.aps.values() if a.role == "slave"]
-        offset = model.get("band5_db", 0.0) if band == "5" else 0.0
+        offset = {"2.4": 0.0, "5": model.get("band5_db", 0.0), "6": model.get("band5_db", 0.0) + ev.PRIOR_6}[band]
         self.new_p0 = float(np.median([a.p0 for a in rep])) if rep else ev.PRIOR_P0[0] + offset
         self.new_p0_24 = None if band == "2.4" else (
             float(np.median([a.uplink_p0 for a in rep])) if rep else ev.PRIOR_P0[0])
@@ -112,7 +112,7 @@ class Scene:
                             "eval_m": g["grid_m"].reshape(rows, cols, 2)[g["inside"] & sub],
                             "inside_m": g["grid_m"][g["inside"].ravel()],
                             "devices": devs, "dev_m": b.to_m(f, [d["pos"] for d in devs]) if devs else np.zeros((0, 2)),
-                            "meas": meas, "before": {}, "maps0": e["_maps5"] if band == "5" else e["_maps"]}
+                            "meas": meas, "before": {}, "maps0": e["_maps"] if band == "2.4" else e[f"_maps{band}"]}
         for a in self.aps.values():   # Modellwerte an den Geräten bei heutiger Aufstellung
             for fl in self.fl.values():
                 if b.linked(a.floor, fl["floor"]) and len(fl["dev_m"]):

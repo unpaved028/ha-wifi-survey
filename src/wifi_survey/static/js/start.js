@@ -3,21 +3,22 @@
 
 import { api } from './api.js';
 import { section, div, button, friendlyError } from './plans.js';
+import { t } from './i18n.js';
 
 const TEXTS = {
-  title: 'In wenigen Schritten zur WLAN-Karte',
-  leadEmpty: 'Starte mit deinem eigenen Grundriss oder probiere zuerst das Beispielhaus aus.',
-  leadProject: 'Grundriss hochladen, Wände korrigieren, Zugangspunkte setzen. Messungen machen die Karte genauer.',
-  ownTitle: 'Eigenes Haus',
-  ownBody: 'Grundriss (PDF oder Bild) hochladen und Wände automatisch erkennen lassen.',
-  ownBtn: 'Plan hochladen',
-  demoTitle: 'Beispielhaus',
-  demoBody: 'Fertiges Haus mit zwei Stockwerken, Auswertung und Suche – ohne eigenen Plan.',
-  demoBtn: 'Beispielhaus laden',
-  demoActive: 'Beispielhaus aktiv: zwei Stockwerke, Router, Repeater und Messwerte zum Ausprobieren.',
-  demoEnd: 'Beispiel beenden und eigenes Haus anlegen',
-  demoConfirm: 'Beispiel beenden? Das Projekt ist danach leer.',
-  stepsEmptyHead: 'So entsteht deine Karte',
+  title: t('In wenigen Schritten zur WLAN-Karte'),
+  leadEmpty: t('Starte mit deinem eigenen Grundriss oder probiere zuerst das Beispielhaus aus.'),
+  leadProject: t('Grundriss hochladen, Wände korrigieren, Zugangspunkte setzen. Messungen machen die Karte genauer.'),
+  ownTitle: t('Eigenes Haus'),
+  ownBody: t('Grundriss (PDF oder Bild) hochladen und Wände automatisch erkennen lassen.'),
+  ownBtn: t('Plan hochladen'),
+  demoTitle: t('Beispielhaus'),
+  demoBody: t('Fertiges Haus mit zwei Stockwerken, Auswertung und Suche – ohne eigenen Plan.'),
+  demoBtn: t('Beispielhaus laden'),
+  demoActive: t('Beispielhaus aktiv: zwei Stockwerke, Router, Repeater und Messwerte zum Ausprobieren.'),
+  demoEnd: t('Beispiel beenden und eigenes Haus anlegen'),
+  demoConfirm: t('Beispiel beenden? Das Projekt ist danach leer.'),
+  stepsEmptyHead: t('So entsteht deine Karte'),
 };
 
 export class StartView {
@@ -70,10 +71,10 @@ export class StartView {
       div(li, 'step-mark', st.status === 'done' ? '✓' : '');
       const body = div(li, 'step-body');
       const head = div(body, 'step-title', st.title);
-      if (st.status === 'optional') head.insertAdjacentHTML('beforeend', ' <span class="badge">optional</span>');
+      if (st.status === t('optional')) head.insertAdjacentHTML('beforeend', ' <span class="badge">optional</span>');
       div(body, 'small', st.detail);
       if (st.link) {
-        const b = button(body, st.action || 'Öffnen', () => this.ctx.navigate(st.link));
+        const b = button(body, st.action || t('Öffnen'), () => this.ctx.navigate(st.link));
         if (st === next) b.classList.add('primary');
       }
     }
@@ -123,17 +124,17 @@ export class StartView {
   renderPanel(res) {
     const p = this.ctx.panel;
     p.replaceChildren();
-    const s = section(p, 'Start');
-    if (!res) { div(s, 'small muted', 'Lade Stand …'); return; }
+    const s = section(p, t('Start'));
+    if (!res) { div(s, 'small muted', t('Lade Stand …')); return; }
     const required = res.steps.filter((x) => !['devices', 'measure', 'evaluate'].includes(x.id));
     const total = required.length;
     const done = required.filter((x) => x.status === 'done').length;
-    div(s, '', res.todo ? `${done} von ${total} Pflichtschritten erledigt.` : 'Alle Pflichtschritte erledigt.');
+    div(s, '', res.todo ? t('{done} von {total} Pflichtschritten erledigt.', { done, total }) : t('Alle Pflichtschritte erledigt.'));
     const next = res.steps.find((x) => x.status === 'todo');
     if (next) {
-      div(s, 'small', `Als Nächstes: ${next.title}.`);
-      if (next.link) button(s, next.action || 'Öffnen', () => this.ctx.navigate(next.link)).classList.add('primary');
+      div(s, 'small', t('Als Nächstes: {title}.', { title: next.title }));
+      if (next.link) button(s, next.action || t('Öffnen'), () => this.ctx.navigate(next.link)).classList.add('primary');
     }
-    div(s, 'small muted', 'Die Liste rechnet den Stand bei jedem Öffnen neu aus. Alle Ansichten bleiben über die Reiter oben erreichbar.');
+    div(s, 'small muted', t('Die Liste rechnet den Stand bei jedem Öffnen neu aus. Alle Ansichten bleiben über die Reiter oben erreichbar.'));
   }
 }

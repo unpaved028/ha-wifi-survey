@@ -81,7 +81,7 @@ class Findable(private val ctx: Context) {
         val result = try {
             run(force)
         } catch (e: Exception) {
-            "Fehler: ${e.message ?: e.javaClass.simpleName}"
+            "${L.t("Fehler", "Error")}: ${e.message ?: e.javaClass.simpleName}"
         }
         p.edit().putString("findable_status", result).putLong("findable_status_t", System.currentTimeMillis()).apply()
         return result
@@ -89,28 +89,29 @@ class Findable(private val ctx: Context) {
 
     /** Hintergrundmodus aus: gespeicherte Meldung auf dem Server löschen. */
     fun forget(): String = try {
-        val server = server() ?: return "kein Server eingetragen"
+        val server = server() ?: return L.t("kein Server eingetragen", "no server entered")
         http("DELETE", "$server/api/findable/report", null)
         p.edit().remove("report_bssid").remove("report_rssi").remove("report_t").apply()
-        "aus, Meldung auf dem Server gelöscht"
+        L.t("aus, Meldung auf dem Server gelöscht", "off, report deleted on the server")
     } catch (e: Exception) {
-        "aus (Meldung auf dem Server nicht gelöscht: ${e.message})"
+        L.t("aus (Meldung auf dem Server nicht gelöscht", "off (report not deleted on the server") + ": ${e.message})"
     }
 
     private fun run(force: Boolean): String {
-        if (!force && !enabled(ctx)) return "aus"
+        if (!force && !enabled(ctx)) return L.t("aus", "off")
         val power = ctx.getSystemService(PowerManager::class.java)
-        if (!force && power.isPowerSaveMode) return "Energiesparmodus: ausgesetzt"
-        if (!locationAllowed(background = !force)) return "Standort im Hintergrund nicht erlaubt"
-        val server = server() ?: return "kein Server eingetragen"
+        if (!force && power.isPowerSaveMode) return L.t("Energiesparmodus: ausgesetzt", "battery saver: paused")
+        if (!locationAllowed(background = !force)) return L.t("Standort im Hintergrund nicht erlaubt", "location not allowed in the background")
+        val server = server() ?: return L.t("kein Server eingetragen", "no server entered")
         @Suppress("DEPRECATION")
         val info = wifi.connectionInfo
         val bssid = norm(info?.bssid)
         val rssi = info?.rssi ?: -127
-        if (bssid == "020000000000") return "Zugangspunkt verborgen: Standort aus oder im Hintergrund nicht erlaubt"
-        if (bssid.length != 12 || rssi !in -110..-10) return "nicht im WLAN"
+        if (bssid == "020000000000") return L.t("Zugangspunkt verborgen: Standort aus oder im Hintergrund nicht erlaubt",
+            "access point hidden: location off or not allowed in the background")
+        if (bssid.length != 12 || rssi !in -110..-10) return L.t("nicht im WLAN", "not on WiFi")
         val known = knownBssids(server)
-        if (bssid !in known) return "nicht im WLAN des Hauses"
+        if (bssid !in known) return L.t("nicht im WLAN des Hauses", "not on the home WiFi")
 
         val now = System.currentTimeMillis()
         val prevB = p.getString("check_bssid", "") ?: ""
@@ -120,10 +121,10 @@ class Findable(private val ctx: Context) {
         p.edit().putString("check_bssid", bssid).putInt("check_rssi", rssi).putLong("check_t", now)
             .putLong("rest_since", restSince).apply()
         if (!force) {
-            if (power.isInteractive && !charging()) return "in Benutzung"
-            if (!same || now - restSince < GAP_MIN_MS) return "Ruhe noch nicht bestätigt"
+            if (power.isInteractive && !charging()) return L.t("in Benutzung", "in use")
+            if (!same || now - restSince < GAP_MIN_MS) return L.t("Ruhe noch nicht bestätigt", "idle not confirmed yet")
             val repSame = p.getString("report_bssid", "") == bssid && abs(p.getInt("report_rssi", 0) - rssi) <= CHANGED_DB
-            if (repSame && now - p.getLong("report_t", 0L) < REPEAT_MS) return "liegt wie bei der letzten Meldung"
+            if (repSame && now - p.getLong("report_t", 0L) < REPEAT_MS) return L.t("liegt wie bei der letzten Meldung", "same place as at the last report")
         }
 
         val results = scan(known, if (force) 2 * 60 * 1000L else minOf(now - restSince, SCAN_MAX_AGE_MS))
@@ -143,7 +144,9 @@ class Findable(private val ctx: Context) {
         val res = JSONObject(http("POST", "$server/api/findable/report", body.toString()))
         p.edit().putString("report_bssid", bssid).putInt("report_rssi", rssi).putLong("report_t", now)
             .putString("report_name", res.optString("name")).apply()
-        return "gemeldet: ${res.optInt("n")} Werte, als „${res.optString("name")}“"
+        val n = res.optInt("n")
+        val name = res.optString("name")
+        return L.t("gemeldet: $n Werte, als „$name“", "reported: $n values, as “$name”")
     }
 
     private fun server(): String? =
@@ -219,6 +222,7 @@ class Findable(private val ctx: Context) {
             con.requestMethod = method
             con.connectTimeout = 10_000
             con.readTimeout = 20_000
+            p.getString("cookie", null)?.let { con.setRequestProperty("Cookie", it) }     // Zugangsschlüssel, siehe MainActivity.saveCookie
             if (body != null) {
                 con.doOutput = true
                 con.setRequestProperty("Content-Type", "application/json")

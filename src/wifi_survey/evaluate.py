@@ -67,6 +67,9 @@ N0_5 = 3.0
 # 2,4-GHz-Modell plus Abschlag mit diesen Streuungen. Kreuzprobe im Testhaus (03.11.2026, 164 Werte): 7,3 statt
 # 7,7 dB mit dem Abschlag allein; eine Decke dämpft dort 14 statt 10 dB.
 PRIOR5_SD = {"p0_sd": 5.0, "k_sd": 0.5, "c_sd": 6.0, "up_sd": 3.0}
+# 6 GHz gegenüber dem 5-GHz-Modell: Freiraum etwa 1 dB weniger (20·log10(6,2/5,5)), dazu 2 dB als vorsichtige
+# Annahme für die geringere Sendeleistung in Innenräumen. Nicht gemessen; Messpunkte auf 6 GHz eichen nach.
+PRIOR_6 = -3.0
 NOISE_DB = 6.0          # übliche Streuung einzelner Messwerte (Gerät, Einbauort, Zeitpunkt)
 HUBER = 1.5             # Messwerte, die mehr als 1,5 × Streuung abweichen, zählen weniger
 STICKY_DB = 6
@@ -396,7 +399,7 @@ def _measured(d, idx, names: _Names) -> dict:
     elif mac in clients:
         c = clients[mac]
         key = name_key.get(c.get("ap"))
-        band = "5" if "5G" in (c.get("cell") or "") else "2.4" if "2G" in (c.get("cell") or "") else None
+        band = "5" if "5G" in (c.get("cell") or "") else "6" if "6G" in (c.get("cell") or "") else "2.4" if "2G" in (c.get("cell") or "") else None
         if key and valid_rssi(c.get("rcpi")):
             entry["connected"] = {"ap": key, "ap_name": names.ap(key), "band": band, "rssi": c["rcpi"]}
     if entry["connected"]:
@@ -558,6 +561,126 @@ def uplink_findings(uplinks: list[dict]) -> list[dict]:
     return out
 
 
+BLOCKS_5GHZ_80 = ((36, 48), (52, 64), (100, 112), (116, 128), (132, 144), (149, 161))
+NOISE_WARN_DBM = -85
+ROAMING_SUMMARY_MIN = 3
+
+
+def _block_80(ch: int) -> tuple[int, int] | None:
+    for lo, hi in BLOCKS_5GHZ_80:
+        if lo <= ch <= hi:
+            return (lo, hi)
+    return None
+
+
+def channel_findings(m: dict, names: _Names) -> list[dict]:
+    """Hinweise zu Kanälen, Kanalbreite, Doppelbelegung kabelgebundener APs und Rauschen.
+
+    utilization wird bewusst nicht bewertet, da die Einheit nicht belegt ist."""
+    slots: dict[tuple[str, str], dict] = {}
+    for idx, ap in enumerate(m.get("access_points", [])):
+        mac = norm_mac(ap.get("mac"))
+        key = f"ap:{mac}" if mac else f"ap:#{idx}"
+        label = names.ap(key)
+        if label == key and ap.get("name"):
+            label = ap["name"]
+        uplink_type = (ap.get("uplink") or {}).get("type")
+        wired = (ap.get("role") == "master" and uplink_type != "WLAN") or uplink_type == "LAN"
+        for cell in ap.get("cells") or []:
+            if (cell.get("name") or "").startswith("UPLINK"):
+                continue
+            band = cell.get("band")
+            if band not in ("2.4", "5"):
+                continue
+            slot = slots.setdefault((key, band), {
+                "key": key, "label": label, "band": band, "wired": wired,
+                "channels": set(), "width": None, "noise": None,
+            })
+            ch = cell.get("channel")
+            if isinstance(ch, int) and not isinstance(ch, bool) and ch > 0:
+                slot["channels"].add(ch)
+            width = cell.get("width_mhz")
+            if isinstance(width, (int, float)) and not isinstance(width, bool) and width > 0:
+                w = int(width)
+                slot["width"] = w if slot["width"] is None else max(slot["width"], w)
+            noise = cell.get("noise")
+            if isinstance(noise, (int, float)) and not isinstance(noise, bool) and noise != 255 and noise < 0:
+                slot["noise"] = noise if slot["noise"] is None else max(slot["noise"], noise)
+
+    out = []
+    for slot in slots.values():
+        if slot["band"] == "2.4":
+            for ch in sorted(slot["channels"]):
+                if ch in (2, 3, 4, 5, 7, 8, 9, 10):   # 12 und 13 überlappen nur mit 11
+                    out.append({"level": "info", "text": tr(
+                        "{ap}: 2,4 GHz nutzt Kanal {ch}; er überlappt mit zwei der üblichen Kanäle 1, 6 und 11.",
+                        ap=slot["label"], ch=ch)})
+            if slot["width"] is not None and slot["width"] >= 40:
+                out.append({"level": "info", "text": tr(
+                    "{ap}: 2,4 GHz nutzt {width} MHz Kanalbreite; das belegt fast das gesamte Band und stört Nachbarnetze. "
+                    "20 MHz sind meist stabiler.",
+                    ap=slot["label"], width=slot["width"])})
+
+    for band in ("2.4", "5"):
+        entries = [
+            {"key": slot["key"], "label": slot["label"], "channel": ch, "width": slot["width"]}
+            for slot in slots.values()
+            if slot["band"] == band and slot["wired"]
+            for ch in sorted(slot["channels"])
+        ]
+
+        def conflict(a: dict, b: dict, band: str = band) -> bool:
+            if a["key"] == b["key"]:
+                return False
+            if a["channel"] == b["channel"]:
+                return True
+            if (band == "5" and a["width"] is not None and b["width"] is not None
+                    and a["width"] >= 80 and b["width"] >= 80):
+                ba, bb = _block_80(a["channel"]), _block_80(b["channel"])
+                return ba is not None and ba == bb
+            return False
+
+        visited: set[int] = set()
+        groups = []
+        for i in range(len(entries)):
+            if i in visited:
+                continue
+            comp = []
+            stack = [i]
+            visited.add(i)
+            while stack:
+                cur = stack.pop()
+                comp.append(entries[cur])
+                for j in range(len(entries)):
+                    if j not in visited and conflict(entries[cur], entries[j]):
+                        visited.add(j)
+                        stack.append(j)
+            if len({e["key"] for e in comp}) >= 2:
+                groups.append(comp)
+        groups.sort(key=lambda comp: (min(e["channel"] for e in comp), sorted({e["label"] for e in comp})))
+        for comp in groups:
+            aps = sorted({e["label"] for e in comp})
+            chs = sorted({e["channel"] for e in comp})
+            if len(chs) == 1:
+                out.append({"level": "info", "text": tr(
+                    "{aps} nutzen auf {band} GHz denselben Kanal {ch}: Sie teilen sich die Sendezeit. "
+                    "Wenn sie sich gegenseitig hören, einen anderen Kanal wählen.",
+                    aps=", ".join(aps), band=dec(band), ch=chs[0])})
+            else:
+                lo, hi = _block_80(chs[0])
+                out.append({"level": "info", "text": tr(
+                    "{aps} nutzen auf {band} GHz denselben 80-MHz-Block (Kanäle {lo}–{hi}): Sie teilen sich die Sendezeit. "
+                    "Wenn sie sich gegenseitig hören, einen anderen Kanal wählen.",
+                    aps=", ".join(aps), band=dec(band), lo=lo, hi=hi)})
+
+    for slot in slots.values():
+        if slot["noise"] is not None and slot["noise"] >= NOISE_WARN_DBM:
+            out.append({"level": "info", "text": tr(
+                "{ap} ({band} GHz): {noise} dBm – ungewöhnlich hohes Rauschen, Störquelle in der Nähe möglich.",
+                ap=slot["label"], band=dec(slot["band"]), noise=slot["noise"])})
+    return out
+
+
 def coverage_of(best: np.ndarray, inside: np.ndarray) -> dict | None:
     """Anteil der Hausfläche je Stufe (gut, ausreichend, schwach) und Fläche in m²."""
     if not inside.any():
@@ -587,35 +710,35 @@ def evaluate_building(project: Project, m: dict | None) -> dict:
     idx = _measurement_index(m)
     names = _Names(project, idx[1])
     ap_place = {d.key: (f, d) for f in b.floors for d in f.devices if d.kind == "ap"}
-    samples, samples5 = [], []   # 2,4 GHz (Fit), 5 GHz (nur Abschlag)
+    samples, samples5, samples6 = [], [], []   # je Band; 5 und 6 GHz verschieben das 2,4-GHz-Modell nicht
 
     def add(fr, pr, key, rssi, label, link, band, **extra):
         """link: "down" = gemessen beim Gerät, "up" = gemessen am Zugangspunkt (FRITZ!Box)."""
-        if not valid_rssi(rssi) or key not in ap_place or not b.linked(ap_place[key][0], fr) or band not in ("2.4", "5"):
+        if not valid_rssi(rssi) or key not in ap_place or not b.linked(ap_place[key][0], fr) or band not in ("2.4", "5", "6"):
             return
         fa, ap = ap_place[key]
         d3, wall, n = b.link(fa, b.to_m(fa, [ap.pos])[0], fr, pr)
-        (samples5 if band == "5" else samples).append({
+        {"2.4": samples, "5": samples5, "6": samples6}[band].append({
             "ap": key, "ap_label": ap.label, "ap_floor": fa.name, "label": label, "floor": fr.name, "measured": rssi,
             "distance_m": round(float(d3[0]), 2), "wall_start": float(wall[0]), "ceilings": n,
             "used": float(d3[0]) >= FIT_MIN_D_M, "link": link, **extra})
 
     for fr in b.floors:
         for d in fr.devices:
-            if d.kind == "ap":
+            if d.kind in ("ap", "mesh"):
                 continue
             pr = b.to_m(fr, [d.pos])
             e = _measured(d, idx, names)
             for key, rssi in _signals(e).items():
                 add(fr, pr, key, rssi, d.label, "down" if d.kind == "shelly" else "up", "2.4")
             c = e["connected"]
-            if d.kind != "shelly" and c and c["band"] == "5":
-                add(fr, pr, c["ap"], c["rssi"], d.label, "up", "5")
+            if d.kind != "shelly" and c and c["band"] in ("5", "6"):
+                add(fr, pr, c["ap"], c["rssi"], d.label, "up", c["band"])
         # Messpunkte vom Rundgang mit dem Handy (Sicht des Handys)
         for i, sp in enumerate(fr.survey, 1):
             pr = b.to_m(fr, [sp.pos])
             for key, bands in sp.aps.items():
-                for band in ("2.4", "5"):
+                for band in ("2.4", "5", "6"):
                     if bands.get(band) is not None:
                         label = tr("Messpunkt {n} (Scan am Fundort)", n=i) if sp.found else tr("Messpunkt {n}", n=i)
                         add(fr, pr, key, bands[band], label, "down", band, survey=True)
@@ -625,7 +748,7 @@ def evaluate_building(project: Project, m: dict | None) -> dict:
                 found=True)
     model = fit_building(samples, list(ap_place))
     model["n_survey"] = sum(1 for s in samples if s.get("survey") and s["used"])
-    model["n_found"] = sum(1 for s in samples + samples5 if s.get("found") and s["used"])
+    model["n_found"] = sum(1 for s in samples + samples5 + samples6 if s.get("found") and s["used"])
     model["band5_db"] = band5_offset(samples5, model)
     model["n5"] = sum(1 for s in samples5 if s["used"])
     # eigenes Modell für 5 GHz; ohne 5-GHz-Werte bleibt es beim 2,4-GHz-Modell plus Abschlag
@@ -637,6 +760,14 @@ def evaluate_building(project: Project, m: dict | None) -> dict:
     # 5-GHz-Karte nur für Zugangspunkte mit 5-GHz-Zelle; ohne Angabe im Messlauf (eigene Geräte): ja
     model["has5"] = {k: not (meta5.get(k) or {}).get("cells") or any(c.get("band") == "5" for c in meta5[k]["cells"])
                      for k in ap_place}
+    # 6 GHz: Abschätzung aus dem 5-GHz-Modell, Messpunkte vom Handy eichen nach. Karte nur für Zugangspunkte, die
+    # laut Messlauf, Messpunkt oder Angabe des Anwenders auf 6 GHz senden
+    m6 = fit_building(samples6, list(ap_place), prior={
+        "p0": {k: v + PRIOR_6 for k, v in m5["p0"].items()}, "k": m5["k"], "c": m5["c"], "up": m5["up_db"], **PRIOR5_SD})
+    model["band6"] = {k: m6[k] for k in ("p0", "k", "c", "up_db", "n", "n_ceilings", "rmse")}
+    heard6 = {s["ap"] for s in samples6}
+    model["has6"] = {k: k in heard6 or ap.six_ghz if is_manual(k) else k in heard6 or any(c.get("band") == "6" for c in (meta5.get(k) or {}).get("cells") or [])
+                     for k, (_, ap) in ap_place.items()}
     model["samples"] = samples
     model["samples5"] = samples5
     model["floor_height_m"] = FLOOR_HEIGHT_M
@@ -682,14 +813,24 @@ def evaluate_building(project: Project, m: dict | None) -> dict:
             "Untergrenze). Die Unterschiede zwischen den Geräten (Einbauort, Antenne) sind größer als der Einfluss "
             "der Wände; die Karte hängt deshalb vor allem vom Abstand ab.", k=dec(f"{model['k']:.1f}"))})
     findings += uplink_findings(model["uplinks"])
+    findings += channel_findings(m, names)
     missing = {}
+    sticky_shellys = []
     for f in project.floors:
         for d in f.devices:
-            if d.kind == "ap":
+            if d.kind in ("ap", "mesh"):
                 continue
             e = _measured(d, idx, names)
+            if d.kind == "shelly" and e["sticky"]:
+                sticky_shellys.append(d.label)
             if e["connected"] and e["connected"]["ap"] not in ap_place:
                 missing.setdefault(e["connected"]["ap_name"], []).append(d.label)
+    if len(sticky_shellys) >= ROAMING_SUMMARY_MIN:
+        findings.append({"level": "warn", "text": tr(
+            "Roaming: {n} Shellys bleiben an einem deutlich schwächeren Zugangspunkt hängen. "
+            "Bei diesen Shellys lässt sich die Roaming-Schwelle anheben (z. B. auf −70 dBm), "
+            "damit sie früher wechseln. Die App stellt an den Geräten nichts um.",
+            n=len(sticky_shellys))})
     for name, devs in sorted(missing.items()):
         findings.append({"level": "info", "text": ntr(
             "{ap} ist nicht platziert (oder das Stockwerk hat keinen Maßstab), {n} Gerät hängt daran. "
@@ -742,14 +883,14 @@ def evaluate_floor(project: Project, floor: Floor, m: dict | None, base: dict | 
     b: Building = base["building"]
     model = base["model"]
     ppm = floor.scale.px_per_m
-    devices = [_measured(d, base["index"], base["names"]) for d in floor.devices if d.kind != "ap"]
+    devices = [_measured(d, base["index"], base["names"]) for d in floor.devices if d.kind not in ("ap", "mesh")]
 
     x0, y0, cell, gx, gy = floor_grid(floor)
     grid_m = b.to_m(floor, np.stack([gx.ravel(), gy.ravel()], axis=1))
 
     # alle Zugangspunkte, die dieses Stockwerk erreichen: eigene zuerst, dann nach Zahl der Decken
-    aps, maps, maps5 = [], {}, {}
-    m5 = model["band5"]
+    aps, maps, maps5, maps6 = [], {}, {}, {}
+    m5, m6 = model["band5"], model["band6"]
     sources = [(fa, d) for fa in b.floors if b.linked(fa, floor) for d in fa.devices if d.kind == "ap"]
     sources.sort(key=lambda x: (abs(x[0].level - floor.level), x[0].level < floor.level, x[1].label))
     for fa, ap in sources:
@@ -758,6 +899,8 @@ def evaluate_floor(project: Project, floor: Floor, m: dict | None, base: dict | 
         maps[ap.key] = predict(model["p0"][ap.key], model["k"], model["c"], d3, wall, n).reshape(gy.shape)
         if model["has5"].get(ap.key, True):
             maps5[ap.key] = predict(m5["p0"][ap.key], m5["k"], m5["c"], d3, wall, n).reshape(gy.shape)
+        if model["has6"].get(ap.key):
+            maps6[ap.key] = predict(m6["p0"][ap.key], m6["k"], m6["c"], d3, wall, n).reshape(gy.shape)
         pos = ap.pos if fa.id == floor.id else [round(float(v), 1) for v in b.to_px(floor, [pa])[0]]
         aps.append({"key": ap.key, "label": ap.label, "floor": fa.name, "same_floor": fa.id == floor.id,
                     "ceilings": n, "above": fa.level > floor.level, "pos": pos})
@@ -780,8 +923,17 @@ def evaluate_floor(project: Project, floor: Floor, m: dict | None, base: dict | 
 
     coverage, shares = best_of(maps)
     coverage5, shares5 = best_of(maps5)
+    coverage6, shares6 = best_of(maps6)
 
     findings = []
+    if maps6 and not m6["n"]:
+        findings.append({"level": "info", "text": tr(
+            "6 GHz: noch keine Messpunkte. Karte und Abdeckung sind aus dem 5-GHz-Modell abgeschätzt.")})
+    if coverage and coverage5 and coverage["ausreichend"] >= 80 and coverage5["ausreichend"] < 50:
+        findings.append({"level": "info", "text": tr(
+            "5 GHz: Auf 2,4 GHz sind {c24} % der Fläche gut oder ausreichend versorgt, auf 5 GHz nur {c5} %. "
+            "Geräte mit viel Datenverkehr dort eher näher an einen Zugangspunkt bringen.",
+            c24=coverage["ausreichend"], c5=coverage5["ausreichend"])})
     if area["source"] == "hull":
         findings.append({"level": "info", "text": tr(
             "Hausfläche geschätzt: Die Außenwände sind nicht durchgehend gezeichnet, gezählt wird die Fläche "
@@ -821,9 +973,9 @@ def evaluate_floor(project: Project, floor: Floor, m: dict | None, base: dict | 
     grid_meta = {"x": float(x0), "y": float(y0), "cell_px": float(cell), "cols": int(gx.shape[1]), "rows": int(gx.shape[0])}
     return {"measured_at": base["measured_at"], "floor": floor.name, "px_per_m": ppm, "devices": devices,
             "aps": aps, "model": public_model(model, floor.name), "coverage": coverage, "shares": shares, "survey": survey,
-            "coverage5": coverage5, "shares5": shares5,
+            "coverage5": coverage5, "shares5": shares5, "coverage6": coverage6, "shares6": shares6,
             "area": area, "findings": findings, "grid": grid_meta, "legend": legend(), "loss_db_per_cm": LOSS_DB_PER_CM,
-            "_maps": maps, "_maps5": maps5, "_grid": {"shape": gx.shape, "grid_m": grid_m, "inside": inside}}
+            "_maps": maps, "_maps5": maps5, "_maps6": maps6, "_grid": {"shape": gx.shape, "grid_m": grid_m, "inside": inside}}
 
 
 def heatmap_png(values: np.ndarray) -> bytes:

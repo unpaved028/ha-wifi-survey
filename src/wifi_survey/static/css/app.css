@@ -78,6 +78,7 @@
   --dev-ap: var(--accent);
   --dev-shelly: var(--warn);
   --dev-client: #16a085;
+  --dev-mesh: #8e44ad;
   --dev-other: #7f8c8d;
   --dev-unmeasured: #95a5a6;
   --align-ref: #2c3e50;
@@ -497,6 +498,7 @@ button:disabled { opacity: .5; cursor: default; }
 .device-dot.kind-ap, .device.kind-ap .device-shape { background: var(--dev-ap); fill: var(--dev-ap); }
 .device-dot.kind-shelly, .device.kind-shelly .device-shape { border-radius: 3px; background: var(--dev-shelly); fill: var(--dev-shelly); }
 .device-dot.kind-client, .device.kind-client .device-shape { border-radius: 2px; background: var(--dev-client); fill: var(--dev-client); }
+.device-dot.kind-mesh, .device.kind-mesh .device-shape { border-radius: 3px; background: var(--dev-mesh); fill: var(--dev-mesh); }
 .device-dot.kind-other, .device.kind-other .device-shape { border-radius: 3px; background: var(--dev-other); fill: var(--dev-other); }
 .device { cursor: move; }
 .device-shape { stroke: var(--handle-fill); stroke-width: 2; vector-effect: non-scaling-stroke; }
@@ -543,7 +545,7 @@ table.mini.tight { font-size: 11.5px; }
 table.mini.tight th, table.mini.tight td { padding: 3px 4px; }
 details.more > summary { cursor: pointer; font-size: 12px; color: var(--text-secondary); font-weight: 500; margin: 4px 0; padding: 3px 0; }
 .sim-score {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px;
   padding: 6px 8px; border-radius: var(--radius); background: var(--finding-bg); border: 1px solid var(--line-soft); font-size: 13px;
 }
 .sim-score strong { font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -552,7 +554,7 @@ details.more > summary { cursor: pointer; font-size: 12px; color: var(--text-sec
   border: 1px solid var(--line-soft); border-radius: var(--radius); background: var(--input-bg);
 }
 label.check-row {
-  display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--text); padding: 3px 0; cursor: pointer;
+  display: flex; flex-direction: row; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--text); padding: 3px 0; cursor: pointer;
 }
 label.check-row input[type=checkbox] { margin-top: 2px; flex: none; }
 .live-status {
@@ -681,7 +683,7 @@ table.share-table td.share-cell { width: 46%; padding: 4px 6px; }
 .room-rank-head { font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: -2px; }
 ol.room-rank { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 ol.room-rank li {
-  display: grid; grid-template-columns: 22px minmax(0, 1fr) minmax(56px, 32%) auto;
+  display: grid; grid-template-columns: 22px minmax(0, 1fr) minmax(48px, 24%) auto;
   align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius);
   border: 1px solid var(--line-soft); background: var(--input-bg); cursor: pointer;
 }
